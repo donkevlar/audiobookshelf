@@ -80,7 +80,7 @@
           </div>
 
           <!-- Icon buttons -->
-          <div class="flex items-center justify-center md:justify-start pt-4">
+          <div class="flex flex-wrap items-center justify-center md:justify-start gap-y-2 pt-4">
             <ui-btn v-if="showPlayButton" :disabled="isStreaming" color="bg-success" :padding-x="4" small class="flex items-center h-9 mr-2" @click="playItem">
               <span v-show="!isStreaming" class="material-symbols fill text-2xl -ml-2 pr-1 text-white">&#xe037;</span>
               {{ isStreaming ? $strings.ButtonPlaying : $strings.ButtonPlay }}
@@ -89,6 +89,11 @@
             <ui-btn v-else-if="isMissing || isInvalid" color="bg-error" :padding-x="4" small class="flex items-center h-9 mr-2">
               <span class="material-symbols text-2xl -ml-2 pr-1 text-white">error</span>
               {{ isMissing ? $strings.LabelMissing : $strings.LabelIncomplete }}
+            </ui-btn>
+
+            <ui-btn v-if="showReadAndListenButton" color="bg-purple-700" :padding-x="4" small class="flex items-center h-9 mr-2" @click="openReadAlong">
+              <span class="material-symbols text-2xl -ml-2 pr-2 text-white" aria-hidden="true">spatial_audio_off</span>
+              {{ $strings.ButtonReadAndListen }}
             </ui-btn>
 
             <ui-btn v-if="showReadButton" color="bg-info" :padding-x="4" small class="flex items-center h-9 mr-2" @click="openEbook">
@@ -122,6 +127,21 @@
             </ui-context-menu-dropdown>
           </div>
 
+          <!-- Linked EPUB3 Read-Along info card -->
+          <div v-if="linkedEpub3File" class="px-4 py-2.5 mt-4 bg-primary/80 border border-purple-400/30 rounded-md text-sm text-gray-100 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols text-lg text-purple-300">auto_stories</span>
+                <span class="font-semibold">{{ libraryItem.isEpub3Standalone ? 'Standalone EPUB3 Read-Along' : 'EPUB3 Read-Along Synced' }}</span>
+                <span v-if="linkedEpub3File.hasMediaOverlays" class="px-1.5 py-0.5 text-xs rounded bg-success/30 text-green-200">Media Overlays</span>
+              </div>
+              <p class="text-xs text-gray-300 font-mono truncate mt-0.5">{{ linkedEpub3File.metadata && linkedEpub3File.metadata.filename }}</p>
+            </div>
+            <div v-if="userIsAdminOrUp" class="flex items-center gap-2">
+              <ui-btn small color="bg-bg" @click="showEpub3LinkModal = true">{{ $strings.ButtonSyncEpub3 }}</ui-btn>
+            </div>
+          </div>
+
           <div class="my-4 w-full">
             <div ref="description" id="item-description" dir="auto" role="paragraph" class="default-style less-spacing text-base text-gray-100 whitespace-pre-line mb-1" :class="{ 'show-full': showFullDescription }" v-html="description" />
 
@@ -143,6 +163,7 @@
 
     <modals-podcast-episode-feed v-model="showPodcastEpisodeFeed" :library-item="libraryItem" :episodes="podcastFeedEpisodes" :download-queue="episodeDownloadsQueued" :episodes-downloading="episodesDownloading" />
     <modals-bookmarks-modal v-model="showBookmarksModal" :bookmarks="bookmarks" :playback-rate="1" :library-item-id="libraryItemId" hide-create @select="selectBookmark" />
+    <modals-item-epub3-link-modal v-if="isBook" v-model="showEpub3LinkModal" :library-item="libraryItem" @updated="libraryItemUpdated" />
   </div>
 </template>
 
@@ -181,6 +202,7 @@ export default {
       episodesDownloading: [],
       episodeDownloadsQueued: [],
       showBookmarksModal: false,
+      showEpub3LinkModal: false,
       isDescriptionClamped: false,
       showFullDescription: false
     }
@@ -233,8 +255,19 @@ export default {
       if (this.isPodcast) return this.podcastEpisodes.length
       return this.tracks.length
     },
+    linkedEpub3File() {
+      return this.libraryItem?.epub3File || null
+    },
+    showReadAndListenButton() {
+      if (!this.isBook || this.isMissing || this.isInvalid) return false
+      const hasLinkedOverlays = !!this.linkedEpub3File?.hasMediaOverlays
+      const hasColocatedOverlays = !!this.ebookFile?.hasMediaOverlays
+      if (!hasLinkedOverlays && !hasColocatedOverlays) return false
+      const hasEmbedded = !!(this.linkedEpub3File?.hasEmbeddedAudio || this.ebookFile?.hasEmbeddedAudio)
+      return !!(this.tracks.length || hasEmbedded)
+    },
     showReadButton() {
-      return this.ebookFile
+      return !!(this.ebookFile || this.linkedEpub3File)
     },
     libraryId() {
       return this.libraryItem.libraryId
@@ -294,8 +327,8 @@ export default {
       })
     },
     duration() {
-      if (!this.tracks.length) return 0
-      return this.media.duration
+      if (this.tracks.length) return this.media.duration
+      return Number(this.linkedEpub3File?.duration || this.ebookFile?.epub3Duration || 0)
     },
     libraryFiles() {
       return this.libraryItem.libraryFiles || []
@@ -318,7 +351,7 @@ export default {
     userTimeRemaining() {
       if (!this.userMediaProgress) return 0
       const duration = this.userMediaProgress.duration || this.duration
-      return duration - this.userMediaProgress.currentTime
+      return Math.max(0, duration - (this.userMediaProgress.currentTime || 0))
     },
     useEBookProgress() {
       if (!this.userMediaProgress || this.userMediaProgress.progress) return false
@@ -423,6 +456,13 @@ export default {
         })
       }
 
+      if (this.userIsAdminOrUp && this.isBook) {
+        items.push({
+          text: this.$strings.ButtonSyncEpub3,
+          action: 'epub3-sync'
+        })
+      }
+
       if (this.userCanDelete) {
         items.push({
           text: this.$strings.ButtonDelete,
@@ -498,7 +538,10 @@ export default {
       this.$store.commit('showEditModalOnTab', { libraryItem: this.libraryItem, tab: 'cover' })
     },
     openEbook() {
-      this.$store.commit('showEReader', { libraryItem: this.libraryItem, keepProgress: true })
+      this.$store.commit('showEReader', { libraryItem: this.libraryItem, keepProgress: true, readAlong: false })
+    },
+    openReadAlong() {
+      this.$store.commit('showEReader', { libraryItem: this.libraryItem, keepProgress: true, readAlong: true })
     },
     toggleFinished(confirmed = false) {
       if (!this.userIsFinished && this.progressPercent > 0 && !confirmed) {
@@ -776,6 +819,8 @@ export default {
       } else if (action === 'share') {
         this.$store.commit('setSelectedLibraryItem', this.libraryItem)
         this.$store.commit('globals/setShareModal', this.mediaItemShare)
+      } else if (action === 'epub3-sync') {
+        this.showEpub3LinkModal = true
       }
     }
   },

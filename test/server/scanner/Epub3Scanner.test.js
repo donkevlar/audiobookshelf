@@ -1,0 +1,328 @@
+const { expect } = require('chai')
+const sinon = require('sinon')
+const Path = require('path')
+const os = require('os')
+const fs = require('fs')
+const { Sequelize } = require('sequelize')
+
+const Database = require('../../../server/Database')
+const SocketAuthority = require('../../../server/SocketAuthority')
+const Epub3Scanner = require('../../../server/scanner/Epub3Scanner')
+const LibraryItemScanner = require('../../../server/scanner/LibraryItemScanner')
+const LibraryController = require('../../../server/controllers/LibraryController')
+const LibraryItemController = require('../../../server/controllers/LibraryItemController')
+const { ScanResult } = require('../../../server/utils/constants')
+const parseEpub3MediaOverlays = require('../../../server/utils/parsers/parseEpub3MediaOverlays')
+const archiver = require('../../../server/libs/archiver')
+
+function createSampleEpub3(outPath, { title, author, isbn = '' }) {
+  return new Promise((resolve, reject) => {
+    const output = fs.createWriteStream(outPath)
+    const archive = archiver('zip', { zlib: { level: 0 } })
+    output.on('close', resolve)
+    archive.on('error', reject)
+    archive.pipe(output)
+
+    archive.append(
+      `<?xml version="1.0" encoding="UTF-8"?>
+       <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+         <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+       </container>`,
+      { name: 'META-INF/container.xml' }
+    )
+
+    const isbnTag = isbn ? `<dc:identifier opf:scheme="ISBN">${isbn}</dc:identifier>` : ''
+    archive.append(
+      `<?xml version="1.0" encoding="UTF-8"?>
+       <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="3.0">
+         <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+           <dc:title>${title}</dc:title>
+           <dc:creator>${author}</dc:creator>
+           ${isbnTag}
+           <meta property="media:duration">00:00:12.000</meta>
+         </metadata>
+         <manifest>
+           <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml" media-overlay="smil1"/>
+           <item id="smil1" href="ch1.smil" media-type="application/smil+xml"/>
+           <item id="aud1" href="ch1.mp3" media-type="audio/mpeg"/>
+         </manifest>
+         <spine><itemref idref="ch1"/></spine>
+       </package>`,
+      { name: 'OEBPS/content.opf' }
+    )
+    archive.append('<html><body><p id="s1">Line 1</p></body></html>', { name: 'OEBPS/ch1.xhtml' })
+    archive.append(
+      `<?xml version="1.0" encoding="UTF-8"?>
+       <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
+         <body><par><text src="ch1.xhtml#s1"/><audio src="ch1.mp3" clipBegin="0s" clipEnd="12s"/></par></body>
+       </smil>`,
+      { name: 'OEBPS/ch1.smil' }
+    )
+    archive.append(Buffer.from('MP3DATA'), { name: 'OEBPS/ch1.mp3' })
+    archive.finalize()
+  })
+}
+
+describe('Epub3Scanner & Separate EPUB3 Folder Configuration', () => {
+  let tmpRoot
+  let audiobookDir
+  let epub3Dir
+  let outsideDir
+  let library
+  let stdFolder
+  let existingAudiobookItem
+
+  beforeEach(async () => {
+    parseEpub3MediaOverlays.clearCache()
+    sinon.stub(SocketAuthority, 'emitter')
+    sinon.stub(SocketAuthority, 'libraryItemEmitter')
+    sinon.stub(SocketAuthority, 'libraryItemsEmitter')
+
+    global.ServerSettings = {}
+    tmpRoot = fs.mkdtempSync(Path.join(os.tmpdir(), 'abs-epub3-scanner-'))
+    audiobookDir = Path.join(tmpRoot, 'audiobooks')
+    epub3Dir = Path.join(tmpRoot, 'epub3')
+    outsideDir = Path.join(tmpRoot, 'outside')
+    fs.mkdirSync(audiobookDir, { recursive: true })
+    fs.mkdirSync(epub3Dir, { recursive: true })
+    fs.mkdirSync(outsideDir, { recursive: true })
+
+    Database.sequelize = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false })
+    Database.sequelize.uppercaseFirst = (str) => (str ? `${str[0].toUpperCase()}${str.substr(1)}` : '')
+    await Database.buildModels()
+
+    library = await Database.libraryModel.create({
+      name: 'Books & Read-Alongs',
+      mediaType: 'book',
+      settings: {
+        ...Database.libraryModel.getDefaultLibrarySettingsForMediaType('book'),
+        epub3Folders: [{ id: 'epub3-folder-1', fullPath: epub3Dir.replace(/\\/g, '/') }],
+        epub3AutoMatchExistingBooks: true
+      }
+    })
+    stdFolder = await Database.libraryFolderModel.create({
+      path: audiobookDir.replace(/\\/g, '/'),
+      libraryId: library.id
+    })
+    library.libraryFolders = [stdFolder]
+
+    const book = await Database.bookModel.create({
+      title: 'Dune',
+      isbn: '978-0441172719',
+      duration: 75600,
+      audioFiles: [
+        {
+          index: 1,
+          ino: 'audio-1',
+          duration: 75600,
+          metadata: { filename: 'Dune.m4b', ext: '.m4b', path: Path.posix.join(stdFolder.path, 'Dune/Dune.m4b'), relPath: 'Dune.m4b', size: 100000 }
+        }
+      ],
+      chapters: [{ id: 0, start: 0, end: 75600, title: 'Book One' }],
+      tags: [],
+      genres: [],
+      narrators: []
+    })
+    const author = await Database.authorModel.create({
+      name: 'Frank Herbert',
+      lastFirst: 'Herbert, Frank',
+      libraryId: library.id
+    })
+    await Database.bookAuthorModel.create({ bookId: book.id, authorId: author.id })
+
+    existingAudiobookItem = await Database.libraryItemModel.create({
+      ino: 'item-ino-1',
+      path: Path.posix.join(stdFolder.path, 'Dune'),
+      relPath: 'Dune',
+      isFile: false,
+      mediaId: book.id,
+      mediaType: 'book',
+      libraryId: library.id,
+      libraryFolderId: stdFolder.id,
+      libraryFiles: [{ ino: 'audio-1', metadata: { filename: 'Dune.m4b', ext: '.m4b', path: Path.posix.join(stdFolder.path, 'Dune/Dune.m4b'), relPath: 'Dune.m4b', size: 100000 } }],
+      extraData: {}
+    })
+  })
+
+  afterEach(async () => {
+    sinon.restore()
+    await Database.sequelize.sync({ force: true })
+    fs.rmSync(tmpRoot, { recursive: true, force: true })
+  })
+
+  it('auto-matches EPUB3 in separate folder to existing m4b audiobook and imports unmatched EPUB3 as standalone', async () => {
+    const duneEpubPath = Path.join(epub3Dir, 'Dune.epub')
+    const standaloneEpubPath = Path.join(epub3Dir, 'Project Hail Mary.epub')
+
+    await createSampleEpub3(duneEpubPath, { title: 'Dune', author: 'Frank Herbert', isbn: '9780441172719' })
+    await createSampleEpub3(standaloneEpubPath, { title: 'Project Hail Mary', author: 'Andy Weir' })
+
+    const stats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(stats.discovered).to.equal(2)
+    expect(stats.linked).to.equal(1)
+    expect(stats.standaloneAdded).to.equal(1)
+
+    // Existing m4b audiobook now has linked EPUB3 without altering its audioFiles
+    const reloadedAudiobook = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    expect(reloadedAudiobook.hasEpub3).to.be.true
+    expect(reloadedAudiobook.epub3File).to.not.be.null
+    expect(reloadedAudiobook.epub3File.hasMediaOverlays).to.be.true
+    expect(reloadedAudiobook.media.audioFiles).to.have.lengthOf(1)
+
+    const expandedJson = reloadedAudiobook.toOldJSONExpanded()
+    const minifiedJson = reloadedAudiobook.toOldJSONMinified()
+    expect(minifiedJson.hasEpub3).to.be.true
+    expect(expandedJson.hasEpub3).to.be.true
+    expect(expandedJson.epub3File.metadata.filename).to.equal('Dune.epub')
+
+    // Unmatched EPUB3 was imported as a standalone book item with mobile-safe non-null folderId and duration=0
+    const allItems = await Database.libraryItemModel.findAllExpandedWhere({ libraryId: library.id })
+    expect(allItems).to.have.lengthOf(2)
+    const standalone = allItems.find((i) => i.extraData?.isEpub3Standalone)
+    expect(standalone).to.not.be.undefined
+    expect(standalone.libraryFolderId).to.be.null
+    expect(standalone.media.title).to.equal('Project Hail Mary')
+    expect(standalone.media.duration).to.equal(0)
+    expect(standalone.epub3File.duration).to.equal(12)
+
+    const standaloneMinified = standalone.toOldJSONMinified()
+    const standaloneExpanded = standalone.toOldJSONExpanded()
+    expect(standaloneMinified.folderId).to.equal('epub3-folder-1')
+    expect(standaloneExpanded.folderId).to.equal('epub3-folder-1')
+    expect(standaloneExpanded.isEpub3Standalone).to.be.true
+
+    // Single-item rescan works cleanly on standalone EPUB3 item
+    const rescanResult = await LibraryItemScanner.scanLibraryItem(standalone.id)
+    expect(rescanResult).to.equal(ScanResult.UPDATED)
+  })
+
+  it('rejects linking a corrupt/non-EPUB file masquerading as .epub', async () => {
+    const fakeEpubPath = Path.join(epub3Dir, 'NotAnEpub.epub')
+    fs.writeFileSync(fakeEpubPath, 'plain text not a zip archive')
+
+    const reloaded = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    let err = null
+    try {
+      await Epub3Scanner.linkEpub3ToLibraryItem(library, reloaded, fakeEpubPath)
+    } catch (e) {
+      err = e
+    }
+    expect(err).to.not.be.null
+    expect(err.message).to.include('not a valid EPUB')
+  })
+
+  it('migrates MediaProgress when linking replaces an existing standalone EPUB3 item', async () => {
+    const epubPath = Path.join(epub3Dir, 'StandaloneThenLinked.epub')
+    await createSampleEpub3(epubPath, { title: 'Unmatched Initially', author: 'Other Author' })
+
+    await Epub3Scanner.scanEpub3Folders(library)
+    const allItems = await Database.libraryItemModel.findAllExpandedWhere({ libraryId: library.id })
+    const standalone = allItems.find((i) => i.extraData?.isEpub3Standalone)
+    expect(standalone).to.not.be.undefined
+
+    const user = await Database.userModel.create({
+      username: 'reader1',
+      type: 'user',
+      isActive: true
+    })
+    await Database.mediaProgressModel.create({
+      userId: user.id,
+      mediaItemId: standalone.mediaId,
+      mediaItemType: 'book',
+      duration: 12,
+      currentTime: 6,
+      ebookLocation: 'epubcfi(/6/2!/4/2)',
+      ebookProgress: 0.5,
+      extraData: { libraryItemId: standalone.id }
+    })
+
+    const targetBook = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    await Epub3Scanner.linkEpub3ToLibraryItem(library, targetBook, epubPath, { removeStandaloneItem: true })
+
+    // Standalone item was removed and MediaProgress was migrated to the target audiobook
+    const deletedStandalone = await Database.libraryItemModel.findByPk(standalone.id)
+    expect(deletedStandalone).to.be.null
+
+    const migratedProgress = await Database.mediaProgressModel.findOne({
+      where: { userId: user.id, mediaItemId: targetBook.mediaId }
+    })
+    expect(migratedProgress).to.not.be.null
+    expect(migratedProgress.currentTime).to.equal(6)
+    expect(migratedProgress.ebookLocation).to.equal('epubcfi(/6/2!/4/2)')
+    expect(migratedProgress.extraData.libraryItemId).to.equal(targetBook.id)
+  })
+
+  it('allows default admin (canDelete=false) through LibraryItemController.middleware for DELETE /epub3/link', async () => {
+    const req = {
+      params: { id: existingAudiobookItem.id },
+      method: 'DELETE',
+      path: `/items/${existingAudiobookItem.id}/epub3/link`,
+      user: {
+        username: 'admin',
+        isAdminOrUp: true,
+        canUpdate: true,
+        canDelete: false,
+        checkCanAccessLibraryItem: () => true
+      }
+    }
+    const res = {
+      statusCode: null,
+      sendStatus(code) {
+        this.statusCode = code
+        return this
+      }
+    }
+    let nextCalled = false
+    await LibraryItemController.middleware(req, res, () => {
+      nextCalled = true
+    })
+    expect(nextCalled).to.be.true
+    expect(res.statusCode).to.be.null
+  })
+
+  it('rejects linking an EPUB3 file outside configured epub3Folders', async () => {
+    const rogueEpubPath = Path.join(outsideDir, 'Rogue.epub')
+    await createSampleEpub3(rogueEpubPath, { title: 'Rogue', author: 'Unknown' })
+
+    const reloaded = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    let err = null
+    try {
+      await Epub3Scanner.linkEpub3ToLibraryItem(library, reloaded, rogueEpubPath)
+    } catch (e) {
+      err = e
+    }
+    expect(err).to.not.be.null
+    expect(err.message).to.include('configured EPUB3 folders')
+  })
+
+  it('supports manual link, sync offset update, and clean unlink', async () => {
+    const manualEpubPath = Path.join(epub3Dir, 'Dune-Manual.epub')
+    await createSampleEpub3(manualEpubPath, { title: 'Unrelated Title', author: 'Someone' })
+
+    const reloaded = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    const { libraryItem: linked } = await Epub3Scanner.linkEpub3ToLibraryItem(library, reloaded, manualEpubPath, {
+      syncMode: 'audiobook',
+      audioOffset: 2.5
+    })
+    expect(linked.epub3File.syncMode).to.equal('audiobook')
+    expect(linked.epub3File.audioOffset).to.equal(2.5)
+
+    const updated = await Epub3Scanner.updateEpub3SyncConfig(linked, {
+      syncMode: 'embedded',
+      audioOffset: -1.25
+    })
+    expect(updated.epub3File.syncMode).to.equal('embedded')
+    expect(updated.epub3File.audioOffset).to.equal(-1.25)
+
+    const unlinked = await Epub3Scanner.unlinkEpub3FromLibraryItem(updated)
+    expect(unlinked.epub3File).to.be.null
+    expect(unlinked.media.audioFiles).to.have.lengthOf(1)
+  })
+
+  it('rejects overlapping epub3Folders and standard folders in LibraryController validation', async () => {
+    const subPath = Path.join(audiobookDir, 'nested-epub3')
+    const res = await LibraryController.normalizeAndValidateEpub3Folders([subPath], [audiobookDir.replace(/\\/g, '/')])
+    expect(res.error).to.be.a('string')
+    expect(res.error).to.include('overlap')
+  })
+})

@@ -5,6 +5,7 @@ const { LogLevel } = require('../utils/constants')
 const { getTitleIgnorePrefix, areEquivalent } = require('../utils/index')
 const parseNameString = require('../utils/parsers/parseNameString')
 const parseEbookMetadata = require('../utils/parsers/parseEbookMetadata')
+const parseEpub3MediaOverlays = require('../utils/parsers/parseEpub3MediaOverlays')
 const globals = require('../utils/globals')
 const { readTextFile, filePathToPOSIX, getFileTimestampsWithIno } = require('../utils/fileUtils')
 const htmlSanitizer = require('../utils/htmlSanitizer')
@@ -207,6 +208,28 @@ class BookScanner {
     }
 
     const ebookFileScanData = await parseEbookMetadata.parse(media.ebookFile)
+    if (media.ebookFile?.ebookFormat === 'epub' && media.ebookFile?.metadata?.path) {
+      const epub3OverlayInfo = await parseEpub3MediaOverlays.parse(media.ebookFile.metadata.path)
+      if (epub3OverlayInfo) {
+        const nextIsEpub3 = !!epub3OverlayInfo.isEpub3
+        const nextHasOverlays = !!epub3OverlayInfo.hasMediaOverlays
+        const nextHasEmbeddedAudio = !!epub3OverlayInfo.hasEmbeddedAudio
+        const nextDuration = epub3OverlayInfo.totalDuration || 0
+        if (
+          media.ebookFile.isEpub3 !== nextIsEpub3 ||
+          media.ebookFile.hasMediaOverlays !== nextHasOverlays ||
+          media.ebookFile.hasEmbeddedAudio !== nextHasEmbeddedAudio ||
+          media.ebookFile.epub3Duration !== nextDuration
+        ) {
+          media.ebookFile.isEpub3 = nextIsEpub3
+          media.ebookFile.hasMediaOverlays = nextHasOverlays
+          media.ebookFile.hasEmbeddedAudio = nextHasEmbeddedAudio
+          media.ebookFile.epub3Duration = nextDuration
+          media.changed('ebookFile', true)
+          hasMediaChanges = true
+        }
+      }
+    }
 
     const bookMetadata = await this.getBookMetadataFromScanData(media.audioFiles, ebookFileScanData, libraryItemData, libraryScan, librarySettings, existingLibraryItem.id)
     let authorsUpdated = false
@@ -496,6 +519,15 @@ class BookScanner {
       ebookLibraryFile = ebookLibraryFile.toJSON()
       ebookLibraryFile.ebookFormat = ebookLibraryFile.metadata.ext.slice(1).toLowerCase()
       ebookFileScanData = await parseEbookMetadata.parse(ebookLibraryFile)
+      if (ebookLibraryFile.ebookFormat === 'epub' && ebookLibraryFile.metadata?.path) {
+        const epub3OverlayInfo = await parseEpub3MediaOverlays.parse(ebookLibraryFile.metadata.path)
+        if (epub3OverlayInfo) {
+          ebookLibraryFile.isEpub3 = !!epub3OverlayInfo.isEpub3
+          ebookLibraryFile.hasMediaOverlays = !!epub3OverlayInfo.hasMediaOverlays
+          ebookLibraryFile.hasEmbeddedAudio = !!epub3OverlayInfo.hasEmbeddedAudio
+          ebookLibraryFile.epub3Duration = epub3OverlayInfo.totalDuration || 0
+        }
+      }
     }
 
     const bookMetadata = await this.getBookMetadataFromScanData(scannedAudioFiles, ebookFileScanData, libraryItemData, libraryScan, librarySettings)

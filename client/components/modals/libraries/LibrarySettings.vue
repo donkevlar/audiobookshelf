@@ -72,6 +72,17 @@
           </ui-tooltip>
         </div>
       </div>
+      <div v-if="isBookLibrary" class="p-2 w-full md:w-1/2">
+        <div class="flex items-center">
+          <ui-toggle-switch v-model="epub3AutoMatchExistingBooks" size="sm" @input="formUpdated" />
+          <ui-tooltip :text="$strings.LabelSettingsEpub3AutoMatchHelp">
+            <p class="pl-4 text-sm">
+              {{ $strings.LabelSettingsEpub3AutoMatch }}
+              <span class="material-symbols icon-text text-sm">info</span>
+            </p>
+          </ui-tooltip>
+        </div>
+      </div>
       <div v-if="isPodcastLibrary" class="p-2 w-full md:w-1/2">
         <ui-dropdown :label="$strings.LabelPodcastSearchRegion" v-model="podcastSearchRegion" :items="$podcastSearchRegionOptions" small class="max-w-72" menu-max-height="200px" @input="formUpdated" />
       </div>
@@ -110,6 +121,7 @@ export default {
       skipMatchingMediaWithIsbn: false,
       audiobooksOnly: false,
       epubsAllowScriptedContent: false,
+      epub3AutoMatchExistingBooks: true,
       hideSingleBookSeries: false,
       onlyShowLaterBooksInContinueSeries: false,
       podcastSearchRegion: 'us',
@@ -168,6 +180,7 @@ export default {
           skipMatchingMediaWithIsbn: !!this.skipMatchingMediaWithIsbn,
           audiobooksOnly: !!this.audiobooksOnly,
           epubsAllowScriptedContent: !!this.epubsAllowScriptedContent,
+          epub3AutoMatchExistingBooks: !!this.epub3AutoMatchExistingBooks,
           hideSingleBookSeries: !!this.hideSingleBookSeries,
           onlyShowLaterBooksInContinueSeries: !!this.onlyShowLaterBooksInContinueSeries,
           podcastSearchRegion: this.podcastSearchRegion,
@@ -186,6 +199,7 @@ export default {
       this.skipMatchingMediaWithIsbn = !!this.librarySettings.skipMatchingMediaWithIsbn
       this.audiobooksOnly = !!this.librarySettings.audiobooksOnly
       this.epubsAllowScriptedContent = !!this.librarySettings.epubsAllowScriptedContent
+      this.epub3AutoMatchExistingBooks = this.librarySettings.epub3AutoMatchExistingBooks !== false
       this.hideSingleBookSeries = !!this.librarySettings.hideSingleBookSeries
       this.onlyShowLaterBooksInContinueSeries = !!this.librarySettings.onlyShowLaterBooksInContinueSeries
       this.podcastSearchRegion = this.librarySettings.podcastSearchRegion || 'us'

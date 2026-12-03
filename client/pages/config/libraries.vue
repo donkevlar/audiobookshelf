@@ -14,7 +14,8 @@
       </template>
       <tables-library-libraries-table @showLibraryModal="setShowLibraryModal" class="pt-2" />
     </app-settings-content>
-    <modals-libraries-edit-modal v-model="showLibraryModal" :library="selectedLibrary" />
+    <modals-libraries-edit-modal v-model="showLibraryModal" :library="selectedLibrary" @open-epub3-sync="openEpub3Sync" />
+    <modals-libraries-epub3-sync-modal v-model="showEpub3SyncModal" :library-id="epub3SyncLibraryId" />
   </div>
 </template>
 
@@ -28,7 +29,9 @@ export default {
   data() {
     return {
       showLibraryModal: false,
-      selectedLibrary: null
+      selectedLibrary: null,
+      showEpub3SyncModal: false,
+      epub3SyncLibraryId: null
     }
   },
   computed: {},
@@ -36,6 +39,13 @@ export default {
     setShowLibraryModal(selectedLibrary) {
       this.selectedLibrary = selectedLibrary
       this.showLibraryModal = true
+    },
+    openEpub3Sync(libraryId) {
+      this.showLibraryModal = false
+      this.epub3SyncLibraryId = libraryId
+      this.$nextTick(() => {
+        this.showEpub3SyncModal = true
+      })
     }
   },
   mounted() {}

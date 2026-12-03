@@ -19,6 +19,7 @@ export const state = () => ({
   showEReader: false,
   ereaderKeepProgress: false,
   ereaderFileId: null,
+  ereaderReadAlong: false,
   selectedLibraryItem: null,
   developerMode: false,
   processingBatch: false,
@@ -219,15 +220,19 @@ export const mutations = {
   setEditPodcastModalTab(state, tab) {
     state.editPodcastModalTab = tab
   },
-  showEReader(state, { libraryItem, keepProgress, fileId }) {
+  showEReader(state, { libraryItem, keepProgress, fileId, readAlong = false }) {
     state.selectedLibraryItem = libraryItem
     state.ereaderKeepProgress = keepProgress
-    state.ereaderFileId = fileId
+    state.ereaderFileId = fileId || null
+    state.ereaderReadAlong = !!readAlong
 
     state.showEReader = true
   },
   setShowEReader(state, val) {
     state.showEReader = val
+    if (!val) {
+      state.ereaderReadAlong = false
+    }
   },
   setDeveloperMode(state, val) {
     state.developerMode = val

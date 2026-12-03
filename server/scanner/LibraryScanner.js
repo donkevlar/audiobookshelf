@@ -11,6 +11,7 @@ const { LogLevel, ScanResult } = require('../utils/constants')
 const libraryFilters = require('../utils/queries/libraryFilters')
 const TaskManager = require('../managers/TaskManager')
 const LibraryItemScanner = require('./LibraryItemScanner')
+const Epub3Scanner = require('./Epub3Scanner')
 const LibraryScan = require('./LibraryScan')
 const LibraryItemScanData = require('./LibraryItemScanData')
 const Task = require('../objects/Task')
@@ -54,7 +55,8 @@ class LibraryScanner {
       return
     }
 
-    if (!library.libraryFolders.length) {
+    const hasEpub3Folders = library.isBook && Array.isArray(library.settings?.epub3Folders) && library.settings.epub3Folders.length > 0
+    if (!library.libraryFolders.length && !hasEpub3Folders) {
       Logger.warn(`[LibraryScanner] Library has no folders to scan "${library.name}"`)
       return
     }
@@ -159,11 +161,13 @@ class LibraryScanner {
 
     if (this.shouldCancelScan(libraryScan)) return true
 
-    const existingLibraryItems = await Database.libraryItemModel.findAll({
+    const allExistingLibraryItems = await Database.libraryItemModel.findAll({
       where: {
         libraryId: libraryScan.libraryId
       }
     })
+    // Standalone EPUB3 items live in separate epub3Folders and are reconciled by Epub3Scanner below
+    const existingLibraryItems = allExistingLibraryItems.filter((item) => !item.extraData?.isEpub3Standalone)
 
     if (this.shouldCancelScan(libraryScan)) return true
 
@@ -286,6 +290,12 @@ class LibraryScanner {
       }
     }
 
+    // Scan separate EPUB3 folders for book libraries (auto-matching existing audiobooks or adding standalone EPUB3 books)
+    if (libraryScan.library.isBook && libraryScan.library.settings?.epub3Folders?.length) {
+      if (this.shouldCancelScan(libraryScan)) return true
+      await Epub3Scanner.scanEpub3Folders(libraryScan.library, libraryScan)
+    }
+
     // Author book count updates and empty authors/series cleanup after all items are processed
     await LibraryItemScanner.finalizeAuthorsAndSeriesFromScan(libraryScan.libraryId, libraryScan)
 
@@ -394,78 +404,108 @@ class LibraryScanner {
       removed: 0
     }
 
-    // files grouped by folder
-    const folderGroups = this.getFileUpdatesGrouped(fileUpdates)
+    try {
+      // Separate watcher updates for EPUB3 folders from standard folders
+      const epub3LibraryIds = new Set()
+      const standardFileUpdates = []
+      for (const fileUpdate of fileUpdates) {
+        if (fileUpdate.isEpub3Folder) {
+          epub3LibraryIds.add(fileUpdate.libraryId)
+        } else {
+          standardFileUpdates.push(fileUpdate)
+        }
+      }
 
-    for (const folderId in folderGroups) {
-      const libraryId = folderGroups[folderId].libraryId
+      // Process standard folder updates FIRST so newly added audiobooks exist before EPUB3 auto-matching runs
+      const folderGroups = this.getFileUpdatesGrouped(standardFileUpdates)
 
-      const library = await Database.libraryModel.findByPk(libraryId, {
-        include: {
-          model: Database.libraryFolderModel,
-          where: {
-            id: folderId
+      for (const folderId in folderGroups) {
+        const libraryId = folderGroups[folderId].libraryId
+
+        const library = await Database.libraryModel.findByPk(libraryId, {
+          include: {
+            model: Database.libraryFolderModel,
+            where: {
+              id: folderId
+            }
+          }
+        })
+        if (!library) {
+          Logger.error(`[LibraryScanner] Library "${libraryId}" not found in files changed ${libraryId}`)
+          continue
+        }
+        const folder = library.libraryFolders[0]
+
+        const filePathItems = folderGroups[folderId].fileUpdates.map((fileUpdate) => fileUtils.getFilePathItemFromFileUpdate(fileUpdate))
+        const fileUpdateGroup = scanUtils.groupFileItemsIntoLibraryItemDirs(library.mediaType, filePathItems, !!library.settings?.audiobooksOnly, true)
+
+        if (!Object.keys(fileUpdateGroup).length) {
+          Logger.info(`[LibraryScanner] No important changes to scan for in folder "${folderId}"`)
+          continue
+        }
+        const folderScanResults = await this.scanFolderUpdates(library, folder, fileUpdateGroup)
+        Logger.debug(`[LibraryScanner] Folder scan results`, folderScanResults)
+
+        // Tally results to share with client
+        let resetFilterData = false
+        Object.values(folderScanResults).forEach((scanResult) => {
+          if (scanResult === ScanResult.ADDED) {
+            resetFilterData = true
+            results.added++
+          } else if (scanResult === ScanResult.REMOVED) {
+            resetFilterData = true
+            results.removed++
+          } else if (scanResult === ScanResult.UPDATED) {
+            resetFilterData = true
+            results.updated++
+          }
+        })
+
+        // If something was updated then reset numIssues filter data for library
+        if (resetFilterData) {
+          await Database.resetLibraryIssuesFilterData(libraryId)
+        }
+      }
+
+      // Now scan EPUB3 folders for any libraries that had EPUB3 folder changes
+      for (const libraryId of epub3LibraryIds) {
+        const library = await Database.libraryModel.findByIdWithFolders(libraryId)
+        if (library?.isBook && library.settings?.epub3Folders?.length) {
+          const epub3Stats = await Epub3Scanner.scanEpub3Folders(library)
+          results.added += epub3Stats.standaloneAdded
+          results.updated += epub3Stats.linked + epub3Stats.updated + epub3Stats.unlinked
+          if (epub3Stats.standaloneAdded || epub3Stats.linked || epub3Stats.updated || epub3Stats.unlinked) {
+            await Database.resetLibraryIssuesFilterData(libraryId)
           }
         }
-      })
-      if (!library) {
-        Logger.error(`[LibraryScanner] Library "${libraryId}" not found in files changed ${libraryId}`)
-        continue
       }
-      const folder = library.libraryFolders[0]
 
-      const filePathItems = folderGroups[folderId].fileUpdates.map((fileUpdate) => fileUtils.getFilePathItemFromFileUpdate(fileUpdate))
-      const fileUpdateGroup = scanUtils.groupFileItemsIntoLibraryItemDirs(library.mediaType, filePathItems, !!library.settings?.audiobooksOnly, true)
+      // Complete task and send results to client
+      const resultStrs = []
+      if (results.added) resultStrs.push(`${results.added} added`)
+      if (results.updated) resultStrs.push(`${results.updated} updated`)
+      if (results.removed) resultStrs.push(`${results.removed} missing`)
+      let scanResultStr = 'No changes needed'
+      if (resultStrs.length) scanResultStr = resultStrs.join(', ')
 
-      if (!Object.keys(fileUpdateGroup).length) {
-        Logger.info(`[LibraryScanner] No important changes to scan for in folder "${folderId}"`)
-        continue
+      pendingTask.data.scanResults = {
+        ...results,
+        text: scanResultStr,
+        elapsed: Date.now() - pendingTask.startedAt
       }
-      const folderScanResults = await this.scanFolderUpdates(library, folder, fileUpdateGroup)
-      Logger.debug(`[LibraryScanner] Folder scan results`, folderScanResults)
+      pendingTask.setFinished(null, true)
+      TaskManager.taskFinished(pendingTask)
+    } catch (error) {
+      Logger.error('[LibraryScanner] Failed to scan watcher file changes', error)
+      pendingTask.setFailed({ text: 'Failed', key: 'MessageTaskFailed' })
+      TaskManager.taskFinished(pendingTask)
+    } finally {
+      this.scanningFilesChanged = false
 
-      // Tally results to share with client
-      let resetFilterData = false
-      Object.values(folderScanResults).forEach((scanResult) => {
-        if (scanResult === ScanResult.ADDED) {
-          resetFilterData = true
-          results.added++
-        } else if (scanResult === ScanResult.REMOVED) {
-          resetFilterData = true
-          results.removed++
-        } else if (scanResult === ScanResult.UPDATED) {
-          resetFilterData = true
-          results.updated++
-        }
-      })
-
-      // If something was updated then reset numIssues filter data for library
-      if (resetFilterData) {
-        await Database.resetLibraryIssuesFilterData(libraryId)
+      if (this.pendingFileUpdatesToScan.length) {
+        Logger.debug(`[LibraryScanner] File updates finished scanning with more updates in queue (${this.pendingFileUpdatesToScan.length})`)
+        this.scanFilesChanged(...this.pendingFileUpdatesToScan.shift())
       }
-    }
-
-    // Complete task and send results to client
-    const resultStrs = []
-    if (results.added) resultStrs.push(`${results.added} added`)
-    if (results.updated) resultStrs.push(`${results.updated} updated`)
-    if (results.removed) resultStrs.push(`${results.removed} missing`)
-    let scanResultStr = 'No changes needed'
-    if (resultStrs.length) scanResultStr = resultStrs.join(', ')
-
-    pendingTask.data.scanResults = {
-      ...results,
-      text: scanResultStr,
-      elapsed: Date.now() - pendingTask.startedAt
-    }
-    pendingTask.setFinished(null, true)
-    TaskManager.taskFinished(pendingTask)
-
-    this.scanningFilesChanged = false
-
-    if (this.pendingFileUpdatesToScan.length) {
-      Logger.debug(`[LibraryScanner] File updates finished scanning with more updates in queue (${this.pendingFileUpdatesToScan.length})`)
-      this.scanFilesChanged(...this.pendingFileUpdatesToScan.shift())
     }
   }
 

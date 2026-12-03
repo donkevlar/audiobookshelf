@@ -96,6 +96,8 @@ class ApiRouter {
     this.router.post('/libraries/:id/remove-metadata', LibraryController.middleware.bind(this), LibraryController.removeAllMetadataFiles.bind(this))
     this.router.get('/libraries/:id/podcast-titles', LibraryController.middleware.bind(this), LibraryController.getPodcastTitles.bind(this))
     this.router.get('/libraries/:id/download', LibraryController.middleware.bind(this), LibraryController.downloadMultiple.bind(this))
+    this.router.get('/libraries/:id/epub3/files', LibraryController.middleware.bind(this), LibraryController.getEpub3Files.bind(this))
+    this.router.post('/libraries/:id/epub3/scan', LibraryController.middleware.bind(this), LibraryController.scanEpub3Folders.bind(this))
 
     //
     // Item Routes
@@ -127,6 +129,12 @@ class ApiRouter {
     this.router.get('/items/:id/file/:fileid/download', LibraryItemController.middleware.bind(this), LibraryItemController.downloadLibraryFile.bind(this))
     this.router.get('/items/:id/ebook/:fileid?', LibraryItemController.middleware.bind(this), LibraryItemController.getEBookFile.bind(this))
     this.router.patch('/items/:id/ebook/:fileid/status', LibraryItemController.middleware.bind(this), LibraryItemController.updateEbookFileStatus.bind(this))
+    this.router.get('/items/:id/epub3', LibraryItemController.middleware.bind(this), LibraryItemController.getEpub3File.bind(this))
+    this.router.get('/items/:id/epub3/manifest', LibraryItemController.middleware.bind(this), LibraryItemController.getEpub3Manifest.bind(this))
+    this.router.get('/items/:id/epub3/audio/:trackIndex', LibraryItemController.middleware.bind(this), LibraryItemController.getEpub3AudioTrack.bind(this))
+    this.router.post('/items/:id/epub3/link', LibraryItemController.middleware.bind(this), LibraryItemController.linkEpub3File.bind(this))
+    this.router.patch('/items/:id/epub3/sync', LibraryItemController.middleware.bind(this), LibraryItemController.updateEpub3Sync.bind(this))
+    this.router.delete('/items/:id/epub3/link', LibraryItemController.middleware.bind(this), LibraryItemController.unlinkEpub3File.bind(this))
 
     //
     // User Routes

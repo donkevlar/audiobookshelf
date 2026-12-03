@@ -1,5 +1,7 @@
 const { Request, Response, NextFunction } = require('express')
 const Path = require('path')
+const os = require('os')
+const crypto = require('crypto')
 const fs = require('../libs/fsExtra')
 const cron = require('../libs/nodeCron')
 const uaParserJs = require('../libs/uaParser')
@@ -12,8 +14,10 @@ const { reqSupportsWebp, clampPositiveInt } = require('../utils/index')
 const { ScanResult, AudioMimeType } = require('../utils/constants')
 const { getAudioMimeTypeFromExtname, encodeUriPath } = require('../utils/fileUtils')
 const LibraryItemScanner = require('../scanner/LibraryItemScanner')
+const Epub3Scanner = require('../scanner/Epub3Scanner')
 const AudioFileScanner = require('../scanner/AudioFileScanner')
 const Scanner = require('../scanner/Scanner')
+const parseEpub3MediaOverlays = require('../utils/parsers/parseEpub3MediaOverlays')
 
 const RssFeedManager = require('../managers/RssFeedManager')
 const CacheManager = require('../managers/CacheManager')
@@ -831,7 +835,7 @@ class LibraryItemController {
       where: {
         id: req.body.libraryItemIds
       },
-      attributes: ['id', 'libraryId', 'isFile']
+      attributes: ['id', 'libraryId', 'isFile', 'extraData']
     })
     if (!libraryItems?.length) {
       return res.sendStatus(400)
@@ -841,7 +845,7 @@ class LibraryItemController {
 
     const libraryId = libraryItems[0].libraryId
     for (const libraryItem of libraryItems) {
-      if (libraryItem.isFile) {
+      if (libraryItem.isFile && !libraryItem.extraData?.isEpub3Standalone) {
         Logger.warn(`[LibraryItemController] Re-scanning file library items not yet supported`)
       } else {
         await LibraryItemScanner.scanLibraryItem(libraryItem.id)
@@ -863,7 +867,7 @@ class LibraryItemController {
       return res.sendStatus(403)
     }
 
-    if (req.libraryItem.isFile) {
+    if (req.libraryItem.isFile && !req.libraryItem.extraData?.isEpub3Standalone) {
       Logger.error(`[LibraryItemController] Re-scanning file library items not yet supported`)
       return res.sendStatus(500)
     }
@@ -1029,6 +1033,12 @@ class LibraryItemController {
         req.libraryItem.media.ebookFile = null
         req.libraryItem.media.changed('ebookFile', true)
       }
+      if (req.libraryItem.extraData?.epub3File?.ino === req.params.fileid) {
+        const nextExtra = { ...(req.libraryItem.extraData || {}) }
+        delete nextExtra.epub3File
+        req.libraryItem.extraData = nextExtra
+        req.libraryItem.changed('extraData', true)
+      }
       if (!req.libraryItem.media.hasMediaFiles) {
         req.libraryItem.isMissing = true
       }
@@ -1127,7 +1137,7 @@ class LibraryItemController {
         return res.status(400).send('Invalid ebook file id')
       }
     } else {
-      ebookFile = req.libraryItem.media.ebookFile
+      ebookFile = req.libraryItem.media.ebookFile || req.libraryItem.extraData?.epub3File || null
     }
 
     if (!ebookFile) {
@@ -1212,6 +1222,288 @@ class LibraryItemController {
   }
 
   /**
+   * GET api/items/:id/epub3
+   * Streams the item's EPUB3 file (prefers linked EPUB3 from separate folder, falls back to primary .epub ebookFile).
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async getEpub3File(req, res) {
+    if (!req.libraryItem.isBook) {
+      return res.status(400).send('EPUB3 is only supported for book items')
+    }
+    const epub3Path = req.libraryItem.effectiveEpub3Path
+    if (!epub3Path) {
+      return res.sendStatus(404)
+    }
+
+    if (global.XAccel) {
+      const encodedURI = encodeUriPath(global.XAccel + epub3Path)
+      Logger.debug(`Use X-Accel to serve static EPUB3 file ${encodedURI}`)
+      return res.status(204).header({ 'X-Accel-Redirect': encodedURI }).send()
+    }
+
+    try {
+      await new Promise((resolve, reject) => res.sendFile(epub3Path, (error) => (error ? reject(error) : resolve())))
+    } catch (error) {
+      Logger.error(`[LibraryItemController] Failed to send EPUB3 file "${epub3Path}"`, error)
+      LibraryItemController.handleDownloadError(error, res)
+    }
+  }
+
+  /**
+   * GET api/items/:id/epub3/manifest
+   * Optional ?source=ebook|linked to explicitly target either the co-located ebookFile or linked epub3File.
+   * Returns parsed EPUB3 Media Overlays (SMIL cues, embedded audio tracks, sync config, and audiobook alignment info).
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async getEpub3Manifest(req, res) {
+    if (!req.libraryItem.isBook) {
+      return res.status(400).send('EPUB3 is only supported for book items')
+    }
+
+    const requestedSource = req.query.source
+    const linkedEpub3 = req.libraryItem.extraData?.epub3File || null
+    const colocatedEpubPath = req.libraryItem.media?.ebookFile?.ebookFormat === 'epub' ? req.libraryItem.media.ebookFile.metadata?.path : null
+
+    let epub3Path = null
+    let actualSource = null
+    if (requestedSource === 'ebook') {
+      epub3Path = colocatedEpubPath
+      actualSource = 'ebook'
+    } else if (requestedSource === 'linked') {
+      epub3Path = linkedEpub3?.metadata?.path || null
+      actualSource = 'linked'
+    } else if (linkedEpub3?.metadata?.path) {
+      epub3Path = linkedEpub3.metadata.path
+      actualSource = 'linked'
+    } else if (colocatedEpubPath) {
+      epub3Path = colocatedEpubPath
+      actualSource = 'ebook'
+    }
+
+    if (!epub3Path) {
+      return res.sendStatus(404)
+    }
+
+    const parsed = await parseEpub3MediaOverlays.parse(epub3Path)
+    if (!parsed) {
+      return res.status(500).send('Failed to parse EPUB3 manifest')
+    }
+
+    const syncConfig = (actualSource === 'linked' ? linkedEpub3 : req.libraryItem.extraData?.epub3SyncConfig) || {}
+    const hasAudiobookAudio = !!req.libraryItem.media.hasAudioTracks
+    const sourceQuery = requestedSource === 'ebook' || requestedSource === 'linked' ? `?source=${requestedSource}` : ''
+
+    res.json({
+      libraryItemId: req.libraryItem.id,
+      source: actualSource,
+      epubVersion: parsed.epubVersion,
+      isEpub3: parsed.isEpub3,
+      hasMediaOverlays: parsed.hasMediaOverlays,
+      hasEmbeddedAudio: parsed.hasEmbeddedAudio,
+      activeClass: parsed.activeClass,
+      playbackActiveClass: parsed.playbackActiveClass,
+      totalDuration: parsed.totalDuration,
+      syncMode: syncConfig.syncMode || 'auto',
+      audioOffset: Number(syncConfig.audioOffset) || 0,
+      chapterMap: Array.isArray(syncConfig.chapterMap) ? syncConfig.chapterMap : [],
+      hasAudiobookAudio,
+      audiobookDuration: hasAudiobookAudio ? req.libraryItem.media.duration || 0 : 0,
+      audiobookChapters: hasAudiobookAudio ? req.libraryItem.media.chapters || [] : [],
+      audioTracks: parsed.audioTracks.map((track) => ({
+        index: track.index,
+        href: track.href,
+        mimeType: track.mimeType,
+        size: track.size,
+        duration: track.duration,
+        startOffset: track.startOffset,
+        existsInArchive: track.existsInArchive,
+        contentUrl: `/api/items/${req.libraryItem.id}/epub3/audio/${track.index}${sourceQuery}`
+      })),
+      chapters: parsed.chapters,
+      cues: parsed.cues
+    })
+  }
+
+  /**
+   * GET api/items/:id/epub3/audio/:trackIndex
+   * Streams an embedded audio track from inside an EPUB3 archive with HTTP Range (206) support.
+   * Lazily extracts the requested entry to CacheManager.Epub3AudioCachePath with in-flight deduplication and LRU pruning.
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async getEpub3AudioTrack(req, res) {
+    if (!req.libraryItem.isBook) {
+      return res.status(400).send('EPUB3 audio is only supported for book items')
+    }
+
+    const trackIndex = Number(req.params.trackIndex)
+    if (!Number.isInteger(trackIndex) || trackIndex < 0) {
+      return res.status(400).send('Invalid trackIndex')
+    }
+
+    const requestedSource = req.query.source
+    const linkedPath = req.libraryItem.extraData?.epub3File?.metadata?.path || null
+    const colocatedPath = req.libraryItem.media?.ebookFile?.ebookFormat === 'epub' ? req.libraryItem.media.ebookFile.metadata?.path : null
+    const epub3Path = requestedSource === 'ebook' ? colocatedPath : requestedSource === 'linked' ? linkedPath : req.libraryItem.effectiveEpub3Path
+
+    if (!epub3Path) {
+      return res.sendStatus(404)
+    }
+
+    const parsed = await parseEpub3MediaOverlays.parse(epub3Path)
+    if (!parsed) {
+      return res.status(500).send('Failed to parse EPUB3 manifest')
+    }
+
+    const track = parsed.audioTracks[trackIndex]
+    if (!track || !track.existsInArchive) {
+      return res.sendStatus(404)
+    }
+
+    try {
+      const stat = await fs.stat(epub3Path)
+      const hash = crypto.createHash('sha256').update(`${epub3Path}:${stat.mtimeMs}:${stat.size}`).digest('hex').slice(0, 24)
+      const ext = Path.posix.extname(track.href).toLowerCase() || '.mp3'
+      const safeExt = /^\.[a-z0-9]{1,8}$/.test(ext) ? ext : '.mp3'
+      const cacheRoot =
+        CacheManager.Epub3AudioCachePath ||
+        (global.MetadataPath ? Path.join(global.MetadataPath, 'cache', 'epub3-audio') : Path.join(os.tmpdir(), 'abs-epub3-audio-cache'))
+      const cachedTrackPath = Path.join(cacheRoot, hash, `${trackIndex}${safeExt}`)
+
+      if (!(await fs.pathExists(cachedTrackPath))) {
+        const extracted = await parseEpub3MediaOverlays.extractAudioTrackToFile(epub3Path, track.entryName, cachedTrackPath)
+        if (!extracted) {
+          return res.status(500).send('Failed to extract embedded EPUB3 audio track')
+        }
+        CacheManager.pruneEpub3AudioCache(cacheRoot).catch(() => {})
+      }
+
+      if (track.mimeType) {
+        res.setHeader('Content-Type', track.mimeType)
+      }
+      if (global.XAccel) {
+        const encodedURI = encodeUriPath(global.XAccel + cachedTrackPath)
+        Logger.debug(`Use X-Accel to serve static EPUB3 audio track ${encodedURI}`)
+        return res.status(204).header({ 'X-Accel-Redirect': encodedURI }).send()
+      }
+
+      await new Promise((resolve, reject) => res.sendFile(cachedTrackPath, (error) => (error ? reject(error) : resolve())))
+    } catch (error) {
+      Logger.error(`[LibraryItemController] Failed to stream EPUB3 audio track ${trackIndex} for item "${req.libraryItem.id}"`, error)
+      LibraryItemController.handleDownloadError(error, res)
+    }
+  }
+
+  /**
+   * POST api/items/:id/epub3/link
+   * Admin-only. Link an EPUB3 file from the library's separate epub3Folders to this existing book item.
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async linkEpub3File(req, res) {
+    if (!req.user.isAdminOrUp) {
+      Logger.warn(`[LibraryItemController] Non-admin user "${req.user.username}" attempted to link EPUB3 file`)
+      return res.sendStatus(403)
+    }
+    if (!req.libraryItem.isBook) {
+      return res.status(400).send('EPUB3 linking is only supported for book items')
+    }
+
+    const filePath = req.body?.filePath
+    if (!filePath || typeof filePath !== 'string') {
+      return res.status(400).send('Invalid request. filePath string is required')
+    }
+
+    const library = await Database.libraryModel.findByIdWithFolders(req.libraryItem.libraryId)
+    if (!library) {
+      return res.status(404).send('Library not found')
+    }
+
+    try {
+      const { libraryItem, epub3File } = await Epub3Scanner.linkEpub3ToLibraryItem(library, req.libraryItem, filePath, {
+        syncMode: req.body.syncMode,
+        audioOffset: req.body.audioOffset,
+        chapterMap: req.body.chapterMap,
+        removeStandaloneItem: req.body.removeStandaloneItem
+      })
+      res.json({
+        libraryItem: libraryItem.toOldJSONExpanded(),
+        epub3File
+      })
+    } catch (error) {
+      Logger.error(`[LibraryItemController] Failed to link EPUB3 file "${filePath}" to item "${req.libraryItem.id}"`, error)
+      res.status(400).send(error.message || 'Failed to link EPUB3 file')
+    }
+  }
+
+  /**
+   * PATCH api/items/:id/epub3/sync
+   * Update sync configuration (syncMode, audioOffset, chapterMap) for an item's EPUB3.
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async updateEpub3Sync(req, res) {
+    if (!req.user.isAdminOrUp && !req.user.canUpdate) {
+      Logger.warn(`[LibraryItemController] User "${req.user.username}" attempted to update EPUB3 sync without permission`)
+      return res.sendStatus(403)
+    }
+    if (!req.libraryItem.isBook) {
+      return res.status(400).send('EPUB3 sync config is only supported for book items')
+    }
+    if (!req.libraryItem.effectiveEpub3Path) {
+      return res.status(404).send('No EPUB3 file associated with this book')
+    }
+
+    try {
+      const updated = await Epub3Scanner.updateEpub3SyncConfig(req.libraryItem, {
+        syncMode: req.body?.syncMode,
+        audioOffset: req.body?.audioOffset,
+        chapterMap: req.body?.chapterMap
+      })
+      res.json({
+        libraryItem: updated.toOldJSONExpanded()
+      })
+    } catch (error) {
+      Logger.error(`[LibraryItemController] Failed to update EPUB3 sync config for item "${req.libraryItem.id}"`, error)
+      res.status(400).send(error.message || 'Failed to update EPUB3 sync config')
+    }
+  }
+
+  /**
+   * DELETE api/items/:id/epub3/link
+   * Admin-only. Unlink an EPUB3 file from an existing audiobook item (does not delete any files on disk).
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async unlinkEpub3File(req, res) {
+    if (!req.user.isAdminOrUp) {
+      Logger.warn(`[LibraryItemController] Non-admin user "${req.user.username}" attempted to unlink EPUB3 file`)
+      return res.sendStatus(403)
+    }
+    if (!req.libraryItem.isBook) {
+      return res.status(400).send('EPUB3 unlinking is only supported for book items')
+    }
+
+    try {
+      const updated = await Epub3Scanner.unlinkEpub3FromLibraryItem(req.libraryItem)
+      res.json({
+        libraryItem: updated.toOldJSONExpanded()
+      })
+    } catch (error) {
+      Logger.error(`[LibraryItemController] Failed to unlink EPUB3 file from item "${req.libraryItem.id}"`, error)
+      res.status(400).send(error.message || 'Failed to unlink EPUB3 file')
+    }
+  }
+
+  /**
    *
    * @param {RequestWithUser} req
    * @param {Response} res
@@ -1237,6 +1529,8 @@ class LibraryItemController {
 
     if (req.path.includes('/play')) {
       // allow POST requests using /play and /play/:episodeId
+    } else if (req.path.endsWith('/epub3/link')) {
+      // Admin-only check is enforced in linkEpub3File / unlinkEpub3File (unlinking does not delete files on disk)
     } else if (req.method == 'DELETE' && !req.user.canDelete) {
       Logger.warn(`[LibraryItemController] User "${req.user.username}" attempted to delete without permission`)
       return res.sendStatus(403)

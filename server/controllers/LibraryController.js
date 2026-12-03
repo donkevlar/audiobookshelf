@@ -1,6 +1,7 @@
 const { Request, Response, NextFunction } = require('express')
 const Sequelize = require('sequelize')
 const Path = require('path')
+const uuidv4 = require('uuid').v4
 const fs = require('../libs/fsExtra')
 const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
@@ -15,6 +16,7 @@ const naturalSort = createNewSortInstance({
 })
 
 const LibraryScanner = require('../scanner/LibraryScanner')
+const Epub3Scanner = require('../scanner/Epub3Scanner')
 const Scanner = require('../scanner/Scanner')
 const Database = require('../Database')
 const Watcher = require('../Watcher')
@@ -41,6 +43,111 @@ class LibraryController {
   constructor() {}
 
   /**
+   * Resolve a folder path through symlinks when it already exists on disk (returns POSIX path).
+   *
+   * @param {string} targetPath
+   * @returns {Promise<string>}
+   */
+  async canonicalizeFolderPath(targetPath) {
+    const resolved = fileUtils.filePathToPOSIX(Path.resolve(targetPath))
+    try {
+      const rp = await fs.realpath(resolved)
+      return fileUtils.filePathToPOSIX(rp)
+    } catch {
+      return resolved
+    }
+  }
+
+  /**
+   * Validate, resolve, deduplicate, and optionally ensure directories for separate EPUB3 folders.
+   * Rejects overlap with standard library folders (checking both lexical and realpath canonical paths).
+   *
+   * @param {Array} rawFolders
+   * @param {string[]} standardFolderPaths
+   * @param {{ ensureDirs?: boolean }} [options]
+   * @returns {Promise<{ folders?: { id: string, fullPath: string }[], error?: string }>}
+   */
+  async normalizeAndValidateEpub3Folders(rawFolders, standardFolderPaths = [], options = {}) {
+    const ensureDirs = options.ensureDirs !== false
+    if (!Array.isArray(rawFolders)) {
+      return { error: 'Invalid request. Settings "epub3Folders" must be an array' }
+    }
+
+    const canonicalStandardPairs = []
+    for (const std of standardFolderPaths) {
+      if (!std || typeof std !== 'string') continue
+      const lexical = fileUtils.filePathToPOSIX(Path.resolve(std))
+      const canonical = await LibraryController.prototype.canonicalizeFolderPath.call(this, lexical)
+      canonicalStandardPairs.push({ lexical, canonical })
+    }
+
+    const normalized = []
+    const seenPaths = new Set()
+    const seenCanonicalPaths = new Set()
+
+    for (const entry of rawFolders) {
+      const rawPath = typeof entry === 'string' ? entry : entry?.fullPath || entry?.path
+      if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) {
+        return { error: 'Invalid request. Each EPUB3 folder must have a valid path string' }
+      }
+
+      const resolvedPath = fileUtils.filePathToPOSIX(Path.resolve(rawPath.trim()))
+      const canonicalPath = await LibraryController.prototype.canonicalizeFolderPath.call(this, resolvedPath)
+      if (seenPaths.has(resolvedPath) || seenCanonicalPaths.has(canonicalPath)) continue
+
+      // Prevent overlap with standard audiobook folders (both lexical & symlink-resolved)
+      for (const stdPair of canonicalStandardPairs) {
+        if (
+          fileUtils.isSameOrSubPath(stdPair.lexical, resolvedPath) ||
+          fileUtils.isSameOrSubPath(resolvedPath, stdPair.lexical) ||
+          fileUtils.isSameOrSubPath(stdPair.canonical, canonicalPath) ||
+          fileUtils.isSameOrSubPath(canonicalPath, stdPair.canonical)
+        ) {
+          return {
+            error: `EPUB3 folder "${resolvedPath}" cannot be the same as or overlap with standard library folder "${stdPair.lexical}"`
+          }
+        }
+      }
+
+      // Prevent overlap between two EPUB3 folders
+      for (const existingPath of seenPaths) {
+        if (fileUtils.isSameOrSubPath(existingPath, resolvedPath) || fileUtils.isSameOrSubPath(resolvedPath, existingPath)) {
+          return {
+            error: `EPUB3 folder "${resolvedPath}" overlaps with another EPUB3 folder "${existingPath}"`
+          }
+        }
+      }
+      for (const existingCanonical of seenCanonicalPaths) {
+        if (fileUtils.isSameOrSubPath(existingCanonical, canonicalPath) || fileUtils.isSameOrSubPath(canonicalPath, existingCanonical)) {
+          return {
+            error: `EPUB3 folder "${resolvedPath}" overlaps with another EPUB3 folder`
+          }
+        }
+      }
+
+      seenPaths.add(resolvedPath)
+      seenCanonicalPaths.add(canonicalPath)
+      normalized.push({
+        id: typeof entry === 'object' && typeof entry?.id === 'string' && entry.id ? entry.id : uuidv4(),
+        fullPath: resolvedPath
+      })
+    }
+
+    if (ensureDirs) {
+      for (const folder of normalized) {
+        try {
+          await fs.ensureDir(folder.fullPath)
+        } catch (error) {
+          Logger.error(`[LibraryController] Failed to ensure EPUB3 folder dir "${folder.fullPath}"`, error)
+          return { error: `Invalid request. Invalid EPUB3 folder directory "${folder.fullPath}"` }
+        }
+      }
+    }
+
+    return { folders: normalized }
+  }
+
+  /**
    * POST: /api/libraries
    * Create a new library
    *
@@ -57,8 +164,10 @@ class LibraryController {
     if (!req.body.name || typeof req.body.name !== 'string') {
       return res.status(400).send('Invalid request. Name must be a string')
     }
+    const hasEpub3FoldersInCreate = Array.isArray(req.body.settings?.epub3Folders) && req.body.settings.epub3Folders.length > 0 && (req.body.mediaType || 'book') === 'book'
     if (
       !Array.isArray(req.body.folders) ||
+      (!req.body.folders.length && !hasEpub3FoldersInCreate) ||
       req.body.folders.some((f) => {
         // Old model uses fullPath and new model will use path. Support both for now
         const path = f?.fullPath || f?.path
@@ -95,6 +204,9 @@ class LibraryController {
               return res.status(400).send('Invalid request. Settings "metadataPrecedence" must be an array')
             }
             newLibraryPayload.settings[key] = [...req.body.settings[key]]
+          } else if (key === 'epub3Folders') {
+            // Deferred until standard folders are resolved below so we can verify non-overlap
+            continue
           } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion') {
             if (!req.body.settings[key]) continue
             if (typeof req.body.settings[key] !== 'string') {
@@ -143,6 +255,15 @@ class LibraryController {
         Logger.error(`[LibraryController] Failed to ensure folder dir "${folder.path}"`, error)
         return res.status(400).send(`Invalid request. Invalid folder directory "${folder.path}"`)
       }
+    }
+
+    if (mediaType === 'book' && req.body.settings?.epub3Folders !== undefined) {
+      const standardPaths = newLibraryPayload.libraryFolders.map((f) => f.path)
+      const { folders: normalizedEpub3Folders, error: epub3Error } = await LibraryController.prototype.normalizeAndValidateEpub3Folders.call(this, req.body.settings.epub3Folders, standardPaths)
+      if (epub3Error) {
+        return res.status(400).send(epub3Error)
+      }
+      newLibraryPayload.settings.epub3Folders = normalizedEpub3Folders
     }
 
     // Set display order
@@ -299,16 +420,68 @@ class LibraryController {
       }
     }
 
+    // Pre-validate req.body.folders structure & compute full effective standard paths (resolving existing folder ids)
+    let effectiveStandardPaths = (req.library.libraryFolders || []).map((f) => fileUtils.filePathToPOSIX(f.path))
+    if (Array.isArray(req.body.folders)) {
+      const existingById = new Map((req.library.libraryFolders || []).map((f) => [f.id, fileUtils.filePathToPOSIX(f.path)]))
+      const nextStandardPaths = []
+      for (const f of req.body.folders) {
+        if (!f || typeof f !== 'object') {
+          return res.status(400).send('Invalid request. Each folder must be an object')
+        }
+        if (f.id && existingById.has(f.id)) {
+          nextStandardPaths.push(existingById.get(f.id))
+        } else {
+          const rawPath = f.fullPath || f.path
+          if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) {
+            return res.status(400).send('Invalid request. Each folder must have a valid path string')
+          }
+          nextStandardPaths.push(fileUtils.filePathToPOSIX(Path.resolve(rawPath.trim())))
+        }
+      }
+      effectiveStandardPaths = nextStandardPaths
+    }
+
     let hasUpdates = false
     let hasUpdatedDisableWatcher = false
     let hasUpdatedScanCron = false
+    let hasEpub3FolderUpdates = false
+    let removedEpub3Folders = []
+    let pendingEpub3FoldersToEnsure = []
+
+    // If standard folders are being modified while epub3Folders already exist (without resending epub3Folders),
+    // re-validate non-overlap BEFORE creating any directories or modifying DB rows.
+    if (req.library.isBook && Array.isArray(req.body.folders) && req.body.settings?.epub3Folders === undefined && Array.isArray(updatedSettings.epub3Folders) && updatedSettings.epub3Folders.length) {
+      const { error: overlapError } = await LibraryController.prototype.normalizeAndValidateEpub3Folders.call(this, updatedSettings.epub3Folders, effectiveStandardPaths, { ensureDirs: false })
+      if (overlapError) {
+        Logger.error(`[LibraryController] ${overlapError}`)
+        return res.status(400).send(overlapError)
+      }
+    }
+
     if (req.body.settings) {
       for (const key in req.body.settings) {
         if (!Object.keys(defaultLibrarySettings).includes(key)) {
           continue
         }
 
-        if (key === 'metadataPrecedence') {
+        if (key === 'epub3Folders') {
+          const { folders: normalizedEpub3Folders, error: epub3Error } = await LibraryController.prototype.normalizeAndValidateEpub3Folders.call(this, req.body.settings.epub3Folders, effectiveStandardPaths, { ensureDirs: false })
+          if (epub3Error) {
+            Logger.error(`[LibraryController] ${epub3Error}`)
+            return res.status(400).send(epub3Error)
+          }
+
+          const previousEpub3Folders = Array.isArray(updatedSettings.epub3Folders) ? updatedSettings.epub3Folders : []
+          if (JSON.stringify(normalizedEpub3Folders) !== JSON.stringify(previousEpub3Folders)) {
+            removedEpub3Folders = previousEpub3Folders.filter((prev) => !normalizedEpub3Folders.some((curr) => curr.fullPath === prev.fullPath))
+            updatedSettings.epub3Folders = normalizedEpub3Folders
+            pendingEpub3FoldersToEnsure = normalizedEpub3Folders
+            hasUpdates = true
+            hasEpub3FolderUpdates = true
+            Logger.debug(`[LibraryController] Library "${req.library.name}" updated epub3Folders (${normalizedEpub3Folders.length} folder(s))`)
+          }
+        } else if (key === 'metadataPrecedence') {
           if (!Array.isArray(req.body.settings[key])) {
             Logger.error(`[LibraryController] Invalid request. Settings "metadataPrecedence" must be an array`)
             return res.status(400).send('Invalid request. Settings "metadataPrecedence" must be an array')
@@ -373,6 +546,16 @@ class LibraryController {
       if (hasUpdates) {
         updatePayload.settings = updatedSettings
         req.library.changed('settings', true)
+      }
+    }
+
+    // Ensure validated epub3Folders directories after all request validation passes
+    for (const folder of pendingEpub3FoldersToEnsure) {
+      try {
+        await fs.ensureDir(folder.fullPath)
+      } catch (error) {
+        Logger.error(`[LibraryController] Failed to ensure EPUB3 folder dir "${folder.fullPath}"`, error)
+        return res.status(400).send(`Invalid EPUB3 folder directory "${folder.fullPath}"`)
       }
     }
 
@@ -496,7 +679,45 @@ class LibraryController {
       this.cronManager.updateLibraryScanCron(req.library)
     }
 
-    if (hasFolderUpdates || hasUpdatedDisableWatcher) {
+    if (removedEpub3Folders.length) {
+      const removedPaths = removedEpub3Folders.map((f) => fileUtils.filePathToPOSIX(f.fullPath || f.path || '')).filter(Boolean)
+      const itemsInLibrary = await Database.libraryItemModel.findAllExpandedWhere({
+        libraryId: req.library.id
+      })
+      const authorIdsToCheck = []
+      const seriesIdsToCheck = []
+      for (const libraryItem of itemsInLibrary) {
+        const epub3Path = libraryItem.extraData?.epub3File?.metadata?.path
+        if (!epub3Path) continue
+        const belongsToRemovedFolder = removedPaths.some((rp) => fileUtils.isSameOrSubPath(rp, epub3Path))
+        if (!belongsToRemovedFolder) continue
+
+        if (libraryItem.extraData?.isEpub3Standalone) {
+          if (libraryItem.media?.authors?.length) {
+            authorIdsToCheck.push(...libraryItem.media.authors.map((a) => a.id))
+          }
+          if (libraryItem.media?.series?.length) {
+            seriesIdsToCheck.push(...libraryItem.media.series.map((s) => s.id))
+          }
+          await this.handleDeleteLibraryItem(libraryItem.id, [libraryItem.mediaId], req.library.id)
+        } else {
+          const nextExtra = { ...(libraryItem.extraData || {}) }
+          delete nextExtra.epub3File
+          libraryItem.extraData = nextExtra
+          libraryItem.changed('extraData', true)
+          await libraryItem.save()
+          SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
+        }
+      }
+      if (authorIdsToCheck.length) {
+        await this.checkRemoveAuthorsWithNoBooks(authorIdsToCheck)
+      }
+      if (seriesIdsToCheck.length) {
+        await this.checkRemoveEmptySeries(seriesIdsToCheck)
+      }
+    }
+
+    if (hasFolderUpdates || hasEpub3FolderUpdates || hasUpdatedDisableWatcher) {
       req.library.libraryFolders = await req.library.getLibraryFolders()
 
       // Update watcher
@@ -1465,6 +1686,62 @@ class LibraryController {
     } catch (error) {
       Logger.error(`[LibraryController] Download failed for items "${filename}" at ${pathObjects.map((po) => po.path).join(', ')}`, error)
       zipHelpers.handleDownloadError(error, res)
+    }
+  }
+
+  /**
+   * GET: /api/libraries/:id/epub3/files
+   * List all discovered EPUB3 files in the library's separate epub3Folders with link status and suggested matches.
+   *
+   * @param {LibraryControllerRequest} req
+   * @param {Response} res
+   */
+  async getEpub3Files(req, res) {
+    if (!req.user.isAdminOrUp) {
+      Logger.error(`[LibraryController] Non-admin user "${req.user.username}" attempted to list EPUB3 files`)
+      return res.sendStatus(403)
+    }
+    if (!req.library.isBook) {
+      return res.status(400).send('EPUB3 folders are only supported on book libraries')
+    }
+
+    try {
+      const status = await Epub3Scanner.getLibraryEpub3Status(req.library)
+      res.json(status)
+    } catch (error) {
+      Logger.error(`[LibraryController] Failed to list EPUB3 files for library "${req.library.name}"`, error)
+      res.status(500).send('Failed to list EPUB3 files')
+    }
+  }
+
+  /**
+   * POST: /api/libraries/:id/epub3/scan
+   * Scan the library's configured epub3Folders, auto-matching to existing audiobooks or creating standalone items.
+   *
+   * @param {LibraryControllerRequest} req
+   * @param {Response} res
+   */
+  async scanEpub3Folders(req, res) {
+    if (!req.user.isAdminOrUp) {
+      Logger.error(`[LibraryController] Non-admin user "${req.user.username}" attempted to scan EPUB3 folders`)
+      return res.sendStatus(403)
+    }
+    if (!req.library.isBook) {
+      return res.status(400).send('EPUB3 folders are only supported on book libraries')
+    }
+    if (LibraryScanner.isLibraryScanning(req.library.id) || Epub3Scanner.scanningLibraryIds.has(req.library.id)) {
+      return res.status(409).send('Library scan is already in progress')
+    }
+
+    try {
+      const stats = await Epub3Scanner.scanEpub3Folders(req.library)
+      if (stats.standaloneAdded || stats.linked || stats.updated || stats.unlinked) {
+        await Database.resetLibraryIssuesFilterData(req.library.id)
+      }
+      res.json(stats)
+    } catch (error) {
+      Logger.error(`[LibraryController] Failed to scan EPUB3 folders for library "${req.library.name}"`, error)
+      res.status(500).send('Failed to scan EPUB3 folders')
     }
   }
 

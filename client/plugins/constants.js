@@ -70,6 +70,7 @@ const Hotkeys = {
     CLOSE: 'Escape'
   },
   EReader: {
+    PLAY_PAUSE: 'Space',
     NEXT_PAGE: 'ArrowRight',
     PREV_PAGE: 'ArrowLeft',
     CLOSE: 'Escape'
