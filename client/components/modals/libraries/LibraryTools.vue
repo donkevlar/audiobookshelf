@@ -1,6 +1,21 @@
 <template>
   <div class="w-full h-full px-1 md:px-2 py-1 mb-4">
-    <div class="w-full border border-black-200 p-4 my-8">
+    <div v-if="isBookLibrary" class="w-full border border-black-200 p-4 my-4">
+      <div class="flex flex-wrap items-center">
+        <div>
+          <p class="text-lg">{{ $strings.LabelEpub3Tools }}</p>
+          <p class="max-w-sm text-sm pt-2 text-gray-300">{{ $strings.LabelEpub3ToolsHelp }}</p>
+          <p v-if="hasUnsavedEpub3Folders" class="text-xs text-warning mt-1">Save library changes first before scanning or managing newly added EPUB3 folders.</p>
+        </div>
+        <div class="grow" />
+        <div>
+          <ui-btn class="mb-3 block" :disabled="!hasSavedEpub3Folders || hasUnsavedEpub3Folders" @click.stop="scanEpub3Folders">{{ $strings.ButtonScanEpub3Folders }}</ui-btn>
+          <ui-btn color="bg-info" class="block" :disabled="!hasSavedEpub3Folders || hasUnsavedEpub3Folders" @click.stop="$emit('open-epub3-sync', libraryId)">{{ $strings.ButtonManageEpub3Links }}</ui-btn>
+        </div>
+      </div>
+    </div>
+
+    <div class="w-full border border-black-200 p-4 my-4">
       <div class="flex flex-wrap items-center">
         <div>
           <p class="text-lg">{{ $strings.LabelRemoveMetadataFile }}</p>
@@ -23,6 +38,10 @@ export default {
       type: Object,
       default: () => null
     },
+    savedLibrary: {
+      type: Object,
+      default: () => null
+    },
     libraryId: String,
     processing: Boolean
   },
@@ -33,6 +52,17 @@ export default {
     librarySettings() {
       return this.library.settings || {}
     },
+    savedEpub3Folders() {
+      const folders = this.savedLibrary?.settings?.epub3Folders
+      return Array.isArray(folders) ? folders : []
+    },
+    hasSavedEpub3Folders() {
+      return this.savedEpub3Folders.length > 0
+    },
+    hasUnsavedEpub3Folders() {
+      const current = Array.isArray(this.librarySettings.epub3Folders) ? this.librarySettings.epub3Folders : []
+      return JSON.stringify(current.map((f) => f.fullPath)) !== JSON.stringify(this.savedEpub3Folders.map((f) => f.fullPath))
+    },
     mediaType() {
       return this.library.mediaType
     },
@@ -41,6 +71,21 @@ export default {
     }
   },
   methods: {
+    scanEpub3Folders() {
+      this.$emit('update:processing', true)
+      this.$axios
+        .$post(`/api/libraries/${this.libraryId}/epub3/scan`)
+        .then((stats) => {
+          this.$toast.success(this.$getString('ToastEpub3ScanSuccess', [stats.discovered || 0, stats.linked || 0, stats.standaloneAdded || 0]))
+        })
+        .catch((error) => {
+          console.error('Failed to scan EPUB3 folders', error)
+          this.$toast.error(this.$strings.ToastEpub3ScanFailed)
+        })
+        .finally(() => {
+          this.$emit('update:processing', false)
+        })
+    },
     removeAllMetadataClick(ext) {
       const payload = {
         message: this.$getString('MessageConfirmRemoveMetadataFiles', [ext]),

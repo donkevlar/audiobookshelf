@@ -11,6 +11,7 @@ const LibraryScan = require('./LibraryScan')
 const LibraryItemScanData = require('./LibraryItemScanData')
 const BookScanner = require('./BookScanner')
 const PodcastScanner = require('./PodcastScanner')
+const Epub3Scanner = require('./Epub3Scanner')
 const ScanLogger = require('./ScanLogger')
 const LibraryItem = require('../models/LibraryItem')
 const LibraryFile = require('../objects/files/LibraryFile')
@@ -32,6 +33,11 @@ class LibraryItemScanner {
     if (!libraryItem) {
       Logger.error(`[LibraryItemScanner] Library item not found "${libraryItemId}"`)
       return ScanResult.NOTHING
+    }
+
+    // Standalone EPUB3 items live in separate epub3Folders (libraryFolderId is null)
+    if (libraryItem.extraData?.isEpub3Standalone) {
+      return Epub3Scanner.rescanLibraryItemEpub3(libraryItem)
     }
 
     const libraryFolderId = updateLibraryItemDetails?.libraryFolderId || libraryItem.libraryFolderId
@@ -63,7 +69,15 @@ class LibraryItemScanner {
     let libraryItemDataUpdated = await libraryItemScanData.checkLibraryItemData(libraryItem, scanLogger)
 
     const { libraryItem: expandedLibraryItem, wasUpdated } = await this.rescanLibraryItemMedia(libraryItem, libraryItemScanData, library.settings, scanLogger)
-    if (libraryItemDataUpdated || wasUpdated) {
+
+    // Also refresh linked EPUB3 file metadata if this book has one attached
+    let epub3Updated = false
+    if (libraryItem.extraData?.epub3File) {
+      const epub3Res = await Epub3Scanner.rescanLibraryItemEpub3(expandedLibraryItem || libraryItem)
+      epub3Updated = epub3Res === ScanResult.UPDATED
+    }
+
+    if (libraryItemDataUpdated || wasUpdated || epub3Updated) {
       SocketAuthority.libraryItemEmitter('item_updated', expandedLibraryItem)
 
       await this.finalizeAuthorsAndSeriesFromScan(library.id, scanLogger)

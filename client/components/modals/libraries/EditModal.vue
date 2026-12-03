@@ -12,7 +12,7 @@
     </div>
 
     <div class="px-2 md:px-4 w-full text-sm pt-2 md:pt-6 pb-20 rounded-b-lg rounded-tr-lg bg-bg shadow-lg border border-black-300 relative overflow-hidden" style="min-height: 400px; max-height: 80vh">
-      <component v-if="libraryCopy && show" ref="tabComponent" :is="tabName" :is-new="!library" :library="libraryCopy" :library-id="libraryId" :processing.sync="processing" @update="updateLibrary" @close="show = false" />
+      <component v-if="libraryCopy && show" ref="tabComponent" :is="tabName" :is-new="!library" :library="libraryCopy" :saved-library="library" :library-id="libraryId" :processing.sync="processing" @update="updateLibrary" @open-epub3-sync="handleOpenEpub3Sync" @close="show = false" />
 
       <div v-show="selectedTab !== 'tools'" class="absolute bottom-0 left-0 w-full px-4 py-4 border-t border-white/10">
         <div class="flex justify-end">
@@ -109,6 +109,9 @@ export default {
     selectTab(tab) {
       this.selectedTab = tab
     },
+    handleOpenEpub3Sync(libraryId) {
+      this.$emit('open-epub3-sync', libraryId)
+    },
     updateLibrary(library) {
       this.mapLibraryToCopy(library)
     },
@@ -129,7 +132,9 @@ export default {
           onlyShowLaterBooksInContinueSeries: false,
           metadataPrecedence: ['folderStructure', 'audioMetatags', 'nfoFile', 'txtFiles', 'opfFile', 'absMetadata'],
           markAsFinishedPercentComplete: null,
-          markAsFinishedTimeRemaining: 10
+          markAsFinishedTimeRemaining: 10,
+          epub3Folders: [],
+          epub3AutoMatchExistingBooks: true
         }
       }
     },
@@ -147,7 +152,8 @@ export default {
             this.libraryCopy.folders = library.folders.map((f) => ({ ...f })).filter((f) => !!f.fullPath?.trim())
           } else if (key === 'settings') {
             for (const settingKey in library.settings) {
-              this.libraryCopy.settings[settingKey] = library.settings[settingKey]
+              const val = library.settings[settingKey]
+              this.libraryCopy.settings[settingKey] = Array.isArray(val) ? val.map((item) => (typeof item === 'object' && item !== null ? { ...item } : item)) : val
             }
           } else {
             this.libraryCopy[key] = library[key]
@@ -160,7 +166,7 @@ export default {
         this.$toast.error(this.$strings.ToastNameRequired)
         return false
       }
-      if (!this.libraryCopy.folders.length) {
+      if (!this.libraryCopy.folders.length && !(this.libraryCopy.mediaType === 'book' && this.libraryCopy.settings?.epub3Folders?.length)) {
         this.$toast.error(this.$strings.ToastMustHaveAtLeastOnePath)
         return false
       }
@@ -191,10 +197,17 @@ export default {
             updatePayload.folders = [...this.libraryCopy.folders]
           }
         } else if (key === 'settings') {
+          const defaults = this.getNewLibraryData().settings
+          const bookOnlyKeys = ['epub3Folders', 'epub3AutoMatchExistingBooks', 'audiobooksOnly', 'epubsAllowScriptedContent', 'skipMatchingMediaWithAsin', 'skipMatchingMediaWithIsbn', 'hideSingleBookSeries', 'onlyShowLaterBooksInContinueSeries', 'metadataPrecedence']
           for (const settingsKey in this.libraryCopy.settings) {
-            if (this.libraryCopy.settings[settingsKey] !== this.library.settings[settingsKey]) {
+            if (this.libraryCopy.mediaType !== 'book' && bookOnlyKeys.includes(settingsKey)) continue
+            const newVal = this.libraryCopy.settings[settingsKey]
+            const rawOldVal = this.library.settings?.[settingsKey]
+            const oldVal = rawOldVal !== undefined ? rawOldVal : defaults[settingsKey]
+            const changed = Array.isArray(newVal) || Array.isArray(oldVal) ? JSON.stringify(newVal) !== JSON.stringify(oldVal) : newVal !== oldVal
+            if (changed) {
               if (!updatePayload.settings) updatePayload.settings = {}
-              updatePayload.settings[settingsKey] = this.libraryCopy.settings[settingsKey]
+              updatePayload.settings[settingsKey] = Array.isArray(newVal) ? newVal.map((item) => (typeof item === 'object' && item !== null ? { ...item } : item)) : newVal
             }
           }
         } else if (key !== 'mediaType' && this.libraryCopy[key] !== this.library[key]) {

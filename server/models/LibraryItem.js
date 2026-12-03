@@ -848,6 +848,38 @@ class LibraryItem extends Model {
   get isPodcast() {
     return this.mediaType === 'podcast'
   }
+
+  /**
+   * Linked EPUB3 file from a separate EPUB3 folder (stored in extraData.epub3File)
+   * @returns {Object|null}
+   */
+  get epub3File() {
+    return this.extraData?.epub3File || null
+  }
+
+  /**
+   * Effective path to an EPUB3 file on disk (prefers linked EPUB3 file, falls back to primary .epub ebookFile)
+   * @returns {string|null}
+   */
+  get effectiveEpub3Path() {
+    if (this.extraData?.epub3File?.metadata?.path) {
+      return this.extraData.epub3File.metadata.path
+    }
+    if (this.media?.ebookFile?.ebookFormat === 'epub' && this.media.ebookFile.metadata?.path) {
+      return this.media.ebookFile.metadata.path
+    }
+    return null
+  }
+
+  /**
+   * True when this item has a linked EPUB3 file or a primary EPUB with Media Overlays
+   * @returns {boolean}
+   */
+  get hasEpub3() {
+    if (this.extraData?.epub3File) return true
+    if (this.media?.ebookFile?.hasMediaOverlays) return true
+    return false
+  }
   /**
    * Check if book or podcast library item has audio tracks.
    * Requires expanded library item (media loaded).
@@ -972,7 +1004,7 @@ class LibraryItem extends Model {
       ino: this.ino,
       oldLibraryItemId: this.extraData?.oldLibraryItemId || null,
       libraryId: this.libraryId,
-      folderId: this.libraryFolderId,
+      folderId: this.libraryFolderId || this.extraData?.epub3FolderId || '',
       path: this.path,
       relPath: this.relPath,
       isFile: this.isFile,
@@ -988,7 +1020,11 @@ class LibraryItem extends Model {
       mediaType: this.mediaType,
       media: this.media.toOldJSON(this.id),
       // LibraryFile JSON includes a fileType property that may not be saved in libraryFiles column in the database
-      libraryFiles: this.getLibraryFilesJson()
+      libraryFiles: this.getLibraryFilesJson(),
+      hasEpub3: this.hasEpub3,
+      isEpub3Standalone: !!this.extraData?.isEpub3Standalone,
+      epub3File: this.extraData?.epub3File ? structuredClone(this.extraData.epub3File) : null,
+      epub3SyncConfig: this.extraData?.epub3SyncConfig ? structuredClone(this.extraData.epub3SyncConfig) : null
     }
   }
 
@@ -1007,7 +1043,7 @@ class LibraryItem extends Model {
       ino: this.ino,
       oldLibraryItemId: this.extraData?.oldLibraryItemId || null,
       libraryId: this.libraryId,
-      folderId: this.libraryFolderId,
+      folderId: this.libraryFolderId || this.extraData?.epub3FolderId || '',
       path: this.path,
       relPath: this.relPath,
       isFile: this.isFile,
@@ -1021,7 +1057,8 @@ class LibraryItem extends Model {
       mediaType: this.mediaType,
       media: this.media.toOldJSONMinified(),
       numFiles: this.libraryFiles.length,
-      size: this.size
+      size: this.size,
+      hasEpub3: this.hasEpub3
     }
   }
 
@@ -1036,7 +1073,10 @@ class LibraryItem extends Model {
       scanVersion: this.lastScanVersion,
       media: this.media.toOldJSONExpanded(this.id),
       // LibraryFile JSON includes a fileType property that may not be saved in libraryFiles column in the database
-      libraryFiles: this.getLibraryFilesJson()
+      libraryFiles: this.getLibraryFilesJson(),
+      isEpub3Standalone: !!this.extraData?.isEpub3Standalone,
+      epub3File: this.extraData?.epub3File ? structuredClone(this.extraData.epub3File) : null,
+      epub3SyncConfig: this.extraData?.epub3SyncConfig ? structuredClone(this.extraData.epub3SyncConfig) : null
     }
   }
 }

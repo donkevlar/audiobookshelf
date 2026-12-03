@@ -57,7 +57,18 @@ class FolderWatcher extends EventEmitter {
     }
     Logger.info(`[Watcher] Initializing watcher for "${library.name}".`)
 
-    const folderPaths = library.libraryFolders.map((f) => f.path)
+    const standardFolderPaths = (library.libraryFolders || []).map((f) => f.path)
+    const epub3Folders = library.isBook
+      ? (library.settings?.epub3Folders || [])
+          .map((f) => ({ id: f.id, path: filePathToPOSIX(f.fullPath || f.path || '') }))
+          .filter((f) => !!f.path)
+      : []
+    const epub3FolderPaths = epub3Folders.map((f) => f.path)
+    const folderPaths = [...standardFolderPaths, ...epub3FolderPaths]
+    if (!folderPaths.length) {
+      Logger.debug(`[Watcher] Library "${library.name}" has no folders to watch`)
+      return
+    }
     folderPaths.forEach((fp) => {
       Logger.debug(`[Watcher] Init watcher for library folder path "${fp}"`)
     })
@@ -95,7 +106,8 @@ class FolderWatcher extends EventEmitter {
     this.libraryWatchers.push({
       id: library.id,
       name: library.name,
-      libraryFolders: library.libraryFolders,
+      libraryFolders: library.libraryFolders || [],
+      epub3Folders,
       paths: folderPaths,
       watcher
     })
@@ -141,8 +153,14 @@ class FolderWatcher extends EventEmitter {
 
       libwatcher.name = library.name
 
-      // If any folder paths were added or removed then re-init watcher
-      const folderPaths = library.libraryFolders.map((f) => f.path)
+      // If any folder paths (standard or epub3) were added or removed then re-init watcher
+      const standardPaths = (library.libraryFolders || []).map((f) => f.path)
+      const epub3Paths = library.isBook
+        ? (library.settings?.epub3Folders || [])
+            .map((f) => filePathToPOSIX(f.fullPath || f.path || ''))
+            .filter(Boolean)
+        : []
+      const folderPaths = [...standardPaths, ...epub3Paths]
       const pathsToAdd = folderPaths.filter((path) => !libwatcher.paths.includes(path))
       const pathsRemoved = libwatcher.paths.filter((path) => !folderPaths.includes(path))
       if (pathsToAdd.length || pathsRemoved.length) {
@@ -275,10 +293,20 @@ class FolderWatcher extends EventEmitter {
       return false
     }
 
-    // Get file folder
-    const folder = libwatcher.libraryFolders.find((fold) => isSameOrSubPath(fold.path, path))
+    // Get file folder (standard library folder or separate EPUB3 folder)
+    let isEpub3Folder = false
+    let folder = (libwatcher.libraryFolders || []).find((fold) => isSameOrSubPath(fold.path, path))
+    if (!folder && Array.isArray(libwatcher.epub3Folders)) {
+      folder = libwatcher.epub3Folders.find((fold) => isSameOrSubPath(fold.path, path))
+      if (folder) isEpub3Folder = true
+    }
     if (!folder) {
       Logger.error(`[Watcher] New file folder not found in library "${libwatcher.name}" with path "${path}"`)
+      return false
+    }
+
+    // In EPUB3 folders, ignore added non-.epub files (keep deleted/renamed in case a folder containing .epub was moved/removed)
+    if (isEpub3Folder && type === 'added' && Path.extname(path).toLowerCase() !== '.epub') {
       return false
     }
 
@@ -312,7 +340,8 @@ class FolderWatcher extends EventEmitter {
       relPath,
       folderId: folder.id,
       libraryId,
-      type
+      type,
+      isEpub3Folder
     })
 
     this.handlePendingFileUpdatesTimeout()

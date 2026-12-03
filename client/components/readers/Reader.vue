@@ -23,7 +23,7 @@
       </button>
     </div>
 
-    <component v-if="componentName" ref="readerComponent" :is="componentName" :library-item="selectedLibraryItem" :player-open="!!streamLibraryItem" :keep-progress="keepProgress" :file-id="ebookFileId" @touchstart="touchstart" @touchend="touchend" @hook:mounted="readerMounted" />
+    <component v-if="componentName" ref="readerComponent" :is="componentName" :library-item="selectedLibraryItem" :player-open="!!streamLibraryItem" :keep-progress="keepProgress" :file-id="ebookFileId" :read-along="readAlong" :use-epub3-endpoint="useEpub3Endpoint" @touchstart="touchstart" @touchend="touchend" @close="close" @hook:mounted="readerMounted" />
 
     <!-- TOC side nav -->
     <div v-if="tocOpen" class="w-full h-full overflow-y-scroll absolute inset-0 bg-black/20 z-20" @click.stop.prevent="toggleToC"></div>
@@ -246,7 +246,17 @@ export default {
       if (this.ebookFileId) {
         return this.selectedLibraryItem.libraryFiles.find((lf) => lf.ino === this.ebookFileId)
       }
-      return this.media.ebookFile
+      if (this.readAlong && this.selectedLibraryItem.epub3File) {
+        return this.selectedLibraryItem.epub3File
+      }
+      return this.media.ebookFile || this.selectedLibraryItem.epub3File || null
+    },
+    readAlong() {
+      return !!this.$store.state.ereaderReadAlong
+    },
+    useEpub3Endpoint() {
+      if (this.ebookFileId) return false
+      return !!this.selectedLibraryItem.epub3File && (this.readAlong || !this.media.ebookFile)
     },
     ebookFormat() {
       if (!this.ebookFile) return null
@@ -309,7 +319,13 @@ export default {
     hotkey(action) {
       if (!this.$refs.readerComponent) return
 
-      if (action === this.$hotkeys.EReader.NEXT_PAGE) {
+      if (action === this.$hotkeys.EReader.PLAY_PAUSE) {
+        if (this.$refs.readerComponent.hasReadAlongBar && typeof this.$refs.readerComponent.toggleReadAlongPlay === 'function') {
+          this.$refs.readerComponent.toggleReadAlongPlay()
+        } else if (this.streamLibraryItem) {
+          this.$eventBus.$emit('player-hotkey', this.$hotkeys.AudioPlayer.PLAY_PAUSE)
+        }
+      } else if (action === this.$hotkeys.EReader.NEXT_PAGE) {
         this.next()
       } else if (action === this.$hotkeys.EReader.PREV_PAGE) {
         this.prev()

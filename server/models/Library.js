@@ -14,6 +14,8 @@ const Logger = require('../Logger')
  * @property {string[]} metadataPrecedence
  * @property {number} markAsFinishedTimeRemaining Time remaining in seconds to mark as finished. (defaults to 10s)
  * @property {number} markAsFinishedPercentComplete Percent complete to mark as finished (0-100). If this is set it will be used over markAsFinishedTimeRemaining.
+ * @property {{ id: string, fullPath: string }[]} epub3Folders Separate folder paths scanned for EPUB3 read-along files
+ * @property {boolean} epub3AutoMatchExistingBooks Automatically match discovered EPUB3 files to existing audiobooks
  */
 
 class Library extends Model {
@@ -76,7 +78,9 @@ class Library extends Model {
         onlyShowLaterBooksInContinueSeries: false,
         metadataPrecedence: this.defaultMetadataPrecedence,
         markAsFinishedPercentComplete: null,
-        markAsFinishedTimeRemaining: 10
+        markAsFinishedTimeRemaining: 10,
+        epub3Folders: [],
+        epub3AutoMatchExistingBooks: true
       }
     }
   }
@@ -194,6 +198,16 @@ class Library extends Model {
    */
   get librarySettings() {
     return this.settings || Library.getDefaultLibrarySettingsForMediaType(this.mediaType)
+  }
+
+  /**
+   * Separate EPUB3 read-along folders configured for book libraries
+   * @returns {{ id: string, fullPath: string }[]}
+   */
+  get epub3Folders() {
+    if (!this.isBook) return []
+    const folders = this.settings?.epub3Folders
+    return Array.isArray(folders) ? folders : []
   }
 
   /**

@@ -304,9 +304,26 @@ export default {
       if (this.$refs.audioPlayer) {
         this.$refs.audioPlayer.setCurrentTime(time)
       }
+      this.$eventBus.$emit('playback-current-time', {
+        libraryItemId: this.libraryItemId,
+        currentTime: time,
+        duration: this.totalDuration,
+        isPlaying: this.isPlaying
+      })
 
       if (this.sleepTimerType === this.$constants.SleepTimerTypes.CHAPTER && this.sleepTimerSet) {
         this.checkChapterEnd()
+      }
+    },
+    handleRequestPlaybackTime({ libraryItemId, callback }) {
+      if (typeof callback !== 'function') return
+      if (this.libraryItemId === libraryItemId && this.playerHandler) {
+        callback({
+          currentTime: this.playerHandler.getCurrentTime(),
+          duration: this.totalDuration,
+          isPlaying: this.isPlaying,
+          isLoading: this.playerLoading || this.playerHandler.playerState === 'LOADING'
+        })
       }
     },
     setDuration(duration) {
@@ -552,6 +569,7 @@ export default {
     this.$eventBus.$on('play-queue-item', this.playQueueItem)
     this.$eventBus.$on('play-item', this.playLibraryItem)
     this.$eventBus.$on('pause-item', this.pauseItem)
+    this.$eventBus.$on('request-playback-time', this.handleRequestPlaybackTime)
   },
   beforeDestroy() {
     this.$eventBus.$off('cast-session-active', this.castSessionActive)
@@ -560,6 +578,7 @@ export default {
     this.$eventBus.$off('play-queue-item', this.playQueueItem)
     this.$eventBus.$off('play-item', this.playLibraryItem)
     this.$eventBus.$off('pause-item', this.pauseItem)
+    this.$eventBus.$off('request-playback-time', this.handleRequestPlaybackTime)
   }
 }
 </script>

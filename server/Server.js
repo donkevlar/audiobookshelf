@@ -281,11 +281,13 @@ class Server {
        * Running in development allows cors to allow testing the mobile apps in the browser
        * or env variable ALLOW_CORS = '1'
        */
-      if (global.AllowCors || Logger.isDev || req.path.match(/\/api\/items\/([a-z0-9-]{36})\/(ebook|cover)(\/[0-9]+)?/) || global.ServerSettings.allowedOrigins?.length) {
+      const isGeneralCorsAllowed = global.AllowCors || Logger.isDev || global.ServerSettings.allowedOrigins?.length
+      const isReadOnlyMediaCorsPath = !!req.path.match(/\/api\/items\/([a-z0-9-]{36})\/(ebook(\/[0-9]+)?|cover|epub3(\/(manifest|audio\/[0-9]+))?)\/?$/)
+      if (isGeneralCorsAllowed || isReadOnlyMediaCorsPath) {
         const allowedOrigins = ['capacitor://localhost', 'http://localhost', ...(global.ServerSettings.allowedOrigins ? global.ServerSettings.allowedOrigins : [])]
         if (global.AllowCors || Logger.isDev || allowedOrigins.some((o) => o === req.get('origin'))) {
           res.header('Access-Control-Allow-Origin', req.get('origin'))
-          res.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
+          res.header('Access-Control-Allow-Methods', isGeneralCorsAllowed ? 'GET, POST, PATCH, PUT, DELETE, OPTIONS' : 'GET, OPTIONS')
           res.header('Access-Control-Allow-Headers', '*')
           res.header('Access-Control-Allow-Credentials', true)
           if (req.method === 'OPTIONS') {

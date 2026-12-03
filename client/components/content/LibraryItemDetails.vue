@@ -65,7 +65,7 @@
         <nuxt-link :to="`/library/${libraryId}/bookshelf?filter=languages.${$encode(language)}`" class="hover:underline">{{ language }}</nuxt-link>
       </div>
     </div>
-    <div v-if="tracks.length || (isPodcast && totalPodcastDuration)" role="paragraph" class="flex py-0.5">
+    <div v-if="tracks.length || epub3Duration > 0 || (isPodcast && totalPodcastDuration)" role="paragraph" class="flex py-0.5">
       <div class="w-34 min-w-34 sm:w-34 sm:min-w-34 break-words">
         <span class="text-white/60 uppercase text-sm">{{ $strings.LabelDuration }}</span>
       </div>
@@ -138,15 +138,20 @@ export default {
     language() {
       return this.mediaMetadata.language || null
     },
+    epub3Duration() {
+      return Number(this.libraryItem?.epub3File?.duration || this.media?.ebookFile?.epub3Duration || 0)
+    },
     durationPretty() {
       if (this.isPodcast) return this.$elapsedPrettyExtended(this.totalPodcastDuration)
 
-      if (!this.tracks.length && !this.audioFile) return 'N/A'
+      if (!this.tracks.length && !this.audioFile && this.epub3Duration <= 0) return 'N/A'
       if (this.audioFile) return this.$elapsedPrettyExtended(this.duration)
       return this.$elapsedPretty(this.duration)
     },
     duration() {
-      if (!this.tracks.length && !this.audioFile) return 0
+      if (!this.tracks.length && !this.audioFile) {
+        return this.epub3Duration
+      }
       return this.media.duration
     },
     totalPodcastDuration() {
