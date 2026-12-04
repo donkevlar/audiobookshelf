@@ -23,6 +23,24 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.8] — 2026-12-04
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.8` (`donkevlar/audiobookshelf:2.38.0-epub3.8`)
+
+### Added
+- **Audiobookshelf Plus Branding & Identity**: Rebranded default title, banners, favicons, and icons with the Audiobookshelf Plus emerald `+` badge.
+- **Native Rich Discord & Webhook Notification Engine**:
+  - Direct **Discord** embeds (Bookshelf Traveler–style rich cards with cover art, accent color swatches, metadata fields, branding footer, and live preview in Settings → Notifications), generic **Webhook** JSON delivery, and optional **Apprise** support.
+  - Direct multipart cover art uploads (`attachment://cover.*`) so covers always render in Discord even on private/LAN servers.
+  - New real-time book events: `onBookAdded`, `onBookFinished`, and `onBookStarted`.
+  - Book test notifications now populate with the most recently added book and its matching cover (falling back to sample data if the library is empty).
+- **Per-User `epub3ReadAlong` Permission**: Admins can enable or disable EPUB3 Read-Along access per user in Account settings, enforced on both API endpoints (`403`) and web/mobile UI.
+- **Audiobook Streaming Optimizations**: Keep-alive tuning (`65s`), optimized range-request headers (`Accept-Ranges`, `X-Accel-Buffering: no`, `Cache-Control`), zero-DB track hot path, lightweight session sync, atomic HLS segments (`temp_file`), and faster 2-segment / 500ms HLS startup.
+- **Multi-Arch GHCR Docker Workflow**: Automated `linux/amd64` + `linux/arm64` builds published to `ghcr.io/donkevlar/audiobookshelf-plus`.
+
+---
+
 ## [v2.38.0+epub3.7] — 2026-12-04
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

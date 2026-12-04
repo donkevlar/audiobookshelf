@@ -6,6 +6,22 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.8',
+    version: '2.38.0+epub3.8',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-04T20:30:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Audiobookshelf Plus Rebranding:** Updated default branding, icons, and favicons with the emerald \`+\` badge.
+- **Native Rich Discord & Webhook Notifications:** Bookshelf Traveler–style Discord embeds with direct multipart cover uploads, accent colors, live preview, generic webhooks, real-time \`onBookAdded\` / \`onBookFinished\` / \`onBookStarted\` events, and most-recent-book test cards.
+- **Per-User EPUB3 Read-Along Permission:** Granular \`epub3ReadAlong\` user permission enforced across API and UI.
+- **Audiobook Streaming Optimizations:** Faster Direct Play & HLS startup, keep-alive tuning, and zero-DB track hot path.`
+  },
+  {
     name: 'v2.38.0+epub3.7',
     version: '2.38.0+epub3.7',
     isFork: true,

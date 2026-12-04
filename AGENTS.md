@@ -4,12 +4,14 @@
 - **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-plus.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
 - **Upstream base:** `v2.38.0` (commit `625b8542`)
 - **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-plus-app`)
-- **Versioning scheme:** `<upstream-semver>+epub3.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.38.0+epub3.7`).
+- **Versioning scheme:** `<upstream-semver>+epub3.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.38.0+epub3.8`).
   - Preserves upstream DB migrations and mobile app version checks.
-  - When bumping the fork version, update all 3 places:
+  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and building Docker images (update the Docker tag to match, e.g. `2.38.0-epub3.8`).
+  - When bumping the fork version, update all 4 places:
     1. `package.json` (`version`)
-    2. `CHANGELOG.md`
-    3. `client/plugins/forkChangelog.js` (`forkReleases` array)
+    2. `package-lock.json` (`version` and `packages[""].version`)
+    3. `CHANGELOG.md`
+    4. `client/plugins/forkChangelog.js` (`forkReleases` array)
 - **Git identity:** `donkevlar <donkevlar@users.noreply.github.com>`
 
 ## 2. Custom Fork Features & Key Files
