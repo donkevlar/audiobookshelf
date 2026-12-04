@@ -1,5 +1,6 @@
 import packagejson from '../package.json'
 import axios from 'axios'
+import { forkReleases } from './forkChangelog'
 
 function parseSemver(ver) {
   if (!ver) return null
@@ -17,7 +18,8 @@ function parseSemver(ver) {
       major: Number(groups[3]),
       minor: Number(groups[4]),
       patch: Number(groups[5]),
-      preRelease: groups[6] || null
+      preRelease: groups[6] || null,
+      buildMetadata: groups[7] || null
     }
   } else {
     console.warn('Invalid semver string', ver)
@@ -55,31 +57,48 @@ export async function checkForUpdate() {
     return null
   }
 
+  const baseVersion = String(packagejson.version).split('+')[0]
   const releases = await getReleases()
+  const forkEntries = forkReleases.map((r) => ({ ...r }))
+
   if (!releases.length) {
-    console.error('No releases found')
-    return null
+    return {
+      version: packagejson.version,
+      hasUpdate: false,
+      latestVersion: packagejson.version,
+      githubTagUrl: 'https://github.com/donkevlar/audiobookshelf',
+      currentVersion: packagejson.version,
+      releasesToShow: forkEntries
+    }
   }
 
-  const currentVersion = releases.find((release) => release.version == packagejson.version)
-  if (!currentVersion) {
-    console.error('Current version not found in releases')
-    return null
-  }
-
+  const currentUpstreamRelease = releases.find((release) => release.version == baseVersion)
   const latestVersion = releases[0]
-  const currentVersionMinor = currentVersion.minor
-  const currentVersionMajor = currentVersion.major
-  // Show all releases with the same minor version and lower or equal total version
-  const releasesToShow = releases.filter((release) => {
-    return release.major == currentVersionMajor && release.minor == currentVersionMinor && release.total <= currentVersion.total
+
+  if (!currentUpstreamRelease) {
+    return {
+      version: packagejson.version,
+      hasUpdate: false,
+      latestVersion: latestVersion.version,
+      githubTagUrl: `https://github.com/advplyr/audiobookshelf/releases/tag/v${latestVersion.version}`,
+      currentVersion: packagejson.version,
+      releasesToShow: forkEntries
+    }
+  }
+
+  const currentVersionMinor = currentUpstreamRelease.minor
+  const currentVersionMajor = currentUpstreamRelease.major
+  // Show fork changelog entries first, followed by upstream releases for the same minor version
+  const upstreamReleasesToShow = releases.filter((release) => {
+    return release.major == currentVersionMajor && release.minor == currentVersionMinor && release.total <= currentUpstreamRelease.total
   })
 
   return {
-    hasUpdate: latestVersion.total > currentVersion.total,
+    version: packagejson.version,
+    hasUpdate: latestVersion.total > currentUpstreamRelease.total,
     latestVersion: latestVersion.version,
     githubTagUrl: `https://github.com/advplyr/audiobookshelf/releases/tag/v${latestVersion.version}`,
-    currentVersion: currentVersion.version,
-    releasesToShow
+    currentVersion: packagejson.version,
+    releasesToShow: [...forkEntries, ...upstreamReleasesToShow]
   }
 }

@@ -1,0 +1,51 @@
+# Changelog (donkevlar/audiobookshelf Fork)
+
+This fork extends [advplyr/audiobookshelf](https://github.com/advplyr/audiobookshelf) with native **EPUB3 Read-Along (Media Overlays / SMIL 3.0)** support while preserving full API and database compatibility with upstream Audiobookshelf and the official mobile apps (`audiobookshelf-app`).
+
+## Versioning Scheme
+
+This project uses **SemVer 2.0.0 build metadata** to track both the upstream Audiobookshelf base version and fork-specific releases without ever colliding with upstream version numbers:
+
+```text
+<upstream-major>.<upstream-minor>.<upstream-patch>+epub3.<fork-revision>
+```
+
+- **Prefix (`2.38.0`)**: The exact last merged upstream `advplyr/audiobookshelf` release version.
+- **Suffix (`+epub3.1`)**: Monotonically increasing revision for fork additions on top of that upstream version.
+- **Why build metadata (`+...`)?**
+  - Valid SemVer 2.0.0 (`semver.eq('2.38.0+epub3.1', '2.38.0') === true`).
+  - `MigrationManager` extracts the upstream base version (`2.38.0`), so upstream SQLite migrations and rollbacks continue working cleanly.
+  - Mobile apps (`audiobookshelf-app`) never mistake the fork for an older pre-release version.
+  - Upstream update notifications continue comparing against `advplyr/audiobookshelf` releases so you know when a new upstream release is available to merge.
+- **Bumping rules**:
+  - Fork-only release on the same upstream base: increment `<fork-revision>` (e.g., `2.38.0+epub3.1` → `2.38.0+epub3.2`).
+  - Merging a new upstream release (e.g., `v2.39.0`): update the base version and reset `<fork-revision>` to `1` (e.g., `2.39.0+epub3.1`), and record the new upstream merge commit SHA below.
+
+---
+
+## [v2.38.0+epub3.1] — 2026-12-03
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest`
+
+### Added
+- **EPUB3 Read-Along Engine (Server & Client)**:
+  - Server-side EPUB3 OPF & SMIL 3.0 Media Overlays parser (`parseEpub3MediaOverlays.js`) with LRU caching and deduplicated on-demand embedded audio extraction for HTTP 206 Range streaming (`/api/items/:id/epub3/manifest`, `/api/items/:id/epub3/audio/:trackIndex`).
+  - Separate **EPUB3 Folders** configuration per library (`library.settings.epub3Folders`) distinct from standard audiobook folders, with file watcher integration and an **EPUB3 Sync** manager (`Epub3Scanner.js`, `Epub3SyncModal.vue`, `Epub3LinkModal.vue`).
+  - Automatic ranked matching (ISBN/ASIN → Title + Author → unambiguous Title) to link EPUB3 files to existing audiobooks (`extraData.epub3File`), manual link/unlink/audio-offset controls, and standalone EPUB3 library item import.
+  - Real-time client synchronization (`Epub3OverlaySync.js`) supporting both embedded EPUB3 audio and synced existing audiobook playback, click-to-seek on text, auto-follow page turning, and unified progress tracking.
+- **Fast Initial EPUB3 Streaming (`?lite=1`) & Download Progress Overlay**:
+  - Server-side audio-stripped lightweight EPUB cache (`createAudioStrippedEpub`) replaces embedded audio entries with 0-byte placeholders so `epubjs` downloads only the text/CSS/images (~few MB instead of 500 MB–1+ GB) while Read-Along audio streams independently via HTTP Range requests. Default/mobile app downloads remain untouched.
+  - Added a themed loading spinner, live status indicator (`Preparing book...` → `Downloading book...` → `Rendering pages...`), real-time download progress bar (`MB / MB (%)`), and error retry view in `EpubReader.vue`.
+- **Highlighting & Chapter Navigation**:
+  - Spoken-text live highlighting with toggle button and customizable highlight colors (Yellow, Blue, Green, Orange, Underline) plus reliable spine resolution and cascade-safe iframe stylesheet injection.
+  - Persistent user passage highlighting (select text to highlight in Yellow/Blue/Green/Orange or copy) with a **Highlights** tab in the reader drawer.
+  - Audio chapter navigation: Previous/Next Chapter buttons, Chapter Picker popover, timeline chapter tick marks, ToC audio sync, and a **Chapter Track** toggle in E-Reader Settings to switch the bottom scrubber between full-book and current-chapter progress.
+- **Customizable Playback Speed Menu**:
+  - Replaced single speed cycling with a playback speed popover (default presets `1x, 1.2x, 1.25x, 1.5x`, `±0.05x` fine tuning, persisted in `localStorage`) and a **Speed Presets** input in E-Reader Settings.
+- **In-App Fork Changelog & Versioning**:
+  - Updated the in-app Changelog modal (`version.js`, `forkChangelog.js`, `ViewModal.vue`) to surface fork release notes alongside upstream Audiobookshelf releases while preserving upstream update checks.
+
+### Changed
+- Aligned all EPUB3 reader, bottom bar, item page, and modal UI components with Audiobookshelf's native theme (`bg-primary`, `bg-bg`, `bg-accent` play button, `yellow-400` / `bg-info` accents — removing purple and mismatched green accents).
+- Redesigned the EPUB3 bottom control bar for balanced responsive scaling across desktop (`grid` layout) and mobile (clean two-row stacked layout).

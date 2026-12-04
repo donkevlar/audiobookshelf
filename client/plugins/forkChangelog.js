@@ -1,0 +1,29 @@
+export const UPSTREAM_BASE = {
+  version: '2.38.0',
+  commit: '625b8542',
+  url: 'https://github.com/advplyr/audiobookshelf/commit/625b8542'
+}
+
+export const forkReleases = [
+  {
+    name: 'v2.38.0+epub3.1',
+    version: '2.38.0+epub3.1',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-03T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Versioning Scheme:** \`<upstream-semver>+epub3.<fork-rev>\` (SemVer 2.0.0 build metadata — preserves upstream DB migrations and mobile app compatibility)
+
+### Added
+- **EPUB3 Read-Along (Media Overlays / SMIL 3.0):** Full server-side OPF + SMIL parser, separate per-library **EPUB3 Folders**, automatic & manual linking to existing audiobooks, standalone EPUB3 import, HTTP 206 Range streaming for embedded audio, click-to-seek, auto-follow page turning, and unified progress tracking.
+- **Fast EPUB3 Web Loading (\`?lite=1\`) & Progress Bar:** Server-side cached audio-stripped EPUBs shrink 500 MB–1+ GB EPUB3s to a few MB for instant web loading while keeping full downloads intact for mobile apps. Added a themed loading overlay with live download progress (\`MB / MB %\`) and retry support.
+- **Highlighting & Chapter Navigation:** Spoken-text live highlighting (Yellow, Blue, Green, Orange, Underline), persistent user passage highlights with a **Highlights** drawer tab, Previous/Next Chapter buttons, Chapter Picker popover, timeline chapter ticks, and a **Chapter Track** setting to track either chapter or full-book progress.
+- **Customizable Playback Speed Menu:** Speed popover with \`1x, 1.2x, 1.25x, 1.5x\` defaults, \`±0.05x\` fine-tuning, and customizable **Speed Presets** in E-Reader Settings.
+
+### Changed
+- Aligned EPUB3 reader, bottom bar, play button (\`bg-accent\`), item page, and modals with Audiobookshelf's native theme.
+- Improved responsive bottom control bar scaling across desktop and mobile viewports.`
+  }
+]

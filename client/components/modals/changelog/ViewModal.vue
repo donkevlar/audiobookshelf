@@ -8,8 +8,13 @@
     <div class="px-8 py-6 w-full rounded-lg bg-bg shadow-lg border border-black-300 relative overflow-y-scroll" style="max-height: 80vh">
       <template v-for="release in releasesToShow">
         <div :key="release.name">
-          <p class="text-xl font-bold pb-4">
-            Changelog <a :href="`https://github.com/advplyr/audiobookshelf/releases/tag/${release.name}`" target="_blank" class="hover:underline">{{ release.name }}</a> ({{ $formatDate(release.pubdate, dateFormat) }})
+          <p class="text-xl font-bold pb-4 flex flex-wrap items-center gap-2">
+            <span>
+              Changelog
+              <a :href="release.url || `https://github.com/advplyr/audiobookshelf/releases/tag/${release.name}`" target="_blank" class="hover:underline">{{ release.name }}</a>
+              ({{ $formatDate(release.pubdate, dateFormat) }})
+            </span>
+            <span v-if="release.isFork" class="px-2 py-0.5 rounded text-xs font-mono bg-yellow-400/20 border border-yellow-400/50 text-yellow-200">Fork</span>
           </p>
           <div class="custom-text" v-html="getChangelog(release)" />
         </div>
