@@ -1455,18 +1455,62 @@ export default {
     findRenderedElementForCue(cue) {
       if (!this.rendition || !cue?.fragmentId) return null
       const targetHref = normalizeHref(cue.textHref)
+      const targetBase = targetHref.split('/').pop()
       const contentsList = this.rendition.getContents() || []
 
+      // Pass 1: Match by spine section href via book.spine.get(contents.sectionIndex)
       for (const contents of contentsList) {
         const doc = contents?.document
         if (!doc) continue
-        const sectionHref = normalizeHref(contents.section?.href || '')
-        const sameSection = sectionHref === targetHref || sectionHref.endsWith(`/${targetHref}`) || targetHref.endsWith(`/${sectionHref}`)
+        const spineItem = this.book?.spine?.get?.(contents.sectionIndex)
+        const rawHref = spineItem?.href || contents.section?.href || ''
+        const sectionHref = normalizeHref(rawHref)
+        const sectionBase = sectionHref.split('/').pop()
+        const sameSection =
+          sectionHref &&
+          (sectionHref === targetHref ||
+            sectionHref.endsWith(`/${targetHref}`) ||
+            targetHref.endsWith(`/${sectionHref}`) ||
+            (targetBase && sectionBase === targetBase))
         if (!sameSection) continue
         const el = doc.getElementById(cue.fragmentId)
         if (el) return { el, contents }
       }
+
+      // Pass 2: Fallback — search currently rendered iframe documents directly by fragmentId
+      for (const contents of contentsList) {
+        const doc = contents?.document
+        if (!doc) continue
+        const el = doc.getElementById(cue.fragmentId)
+        if (el) return { el, contents }
+      }
       return null
+    },
+
+    applyHighlightStylesheet(doc) {
+      if (!doc?.head) return
+      const styleId = 'abs-epub3-highlight-style'
+      let styleEl = doc.getElementById(styleId)
+      if (!this.spokenHighlightStyle) {
+        if (styleEl) styleEl.textContent = ''
+        return
+      }
+      if (!styleEl) {
+        styleEl = doc.createElement('style')
+        styleEl.id = styleId
+      }
+      // Always keep at the end of <head> so it wins cascade order over epubjs '* { background-color: ... !important }'
+      doc.head.appendChild(styleEl)
+
+      const decls = Object.entries(this.spokenHighlightStyle)
+        .map(([prop, val]) => `${prop}: ${val};`)
+        .join(' ')
+      const selectors = ['.abs-epub3-active', '.abs-epub3-active *']
+      const customClass = this.overlaySync?.activeClass
+      if (customClass && customClass !== 'abs-epub3-active') {
+        selectors.push(`.${customClass}`, `.${customClass} *`)
+      }
+      styleEl.textContent = `${selectors.join(', ')} { ${decls} }`
     },
 
     isElementVisibleInViewport(el, contents) {
@@ -1522,6 +1566,7 @@ export default {
       if (found) {
         const { el, contents } = found
         if (this.highlightSpokenEnabled) {
+          this.applyHighlightStylesheet(el.ownerDocument)
           el.classList.add('abs-epub3-active')
           const customClass = this.overlaySync?.activeClass
           if (customClass && customClass !== 'abs-epub3-active') {
@@ -1800,6 +1845,7 @@ export default {
       if (!this.rendition) return
       this.rendition.getContents().forEach((c) => {
         c.addStylesheetRules(this.themeRules)
+        this.applyHighlightStylesheet(c.document)
       })
     }
   },
