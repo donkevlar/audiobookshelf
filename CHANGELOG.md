@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.9] — 2026-12-04
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.9` (`donkevlar/audiobookshelf:2.38.0-epub3.9`)
+
+### Fixed
+- **Web Client Version & Changelog Links**: Synced `client/package.json` version with the server release version and updated in-app changelog links to `donkevlar/audiobookshelf-plus`.
+
+---
+
 ## [v2.38.0+epub3.8] — 2026-12-04
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

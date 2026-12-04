@@ -66,7 +66,7 @@ export async function checkForUpdate() {
       version: packagejson.version,
       hasUpdate: false,
       latestVersion: packagejson.version,
-      githubTagUrl: 'https://github.com/donkevlar/audiobookshelf',
+      githubTagUrl: 'https://github.com/donkevlar/audiobookshelf-plus',
       currentVersion: packagejson.version,
       releasesToShow: forkEntries
     }
