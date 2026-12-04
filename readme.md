@@ -4,9 +4,9 @@
 
   <p align="center">
     <br />
-    <a href="https://github.com/donkevlar/audiobookshelf-app">Android App</a>
+    <a href="https://github.com/donkevlar/audiobookshelf-plus-app">Android App</a>
     ·
-    <a href="https://github.com/donkevlar/audiobookshelf-app/releases/latest">Download Latest APK</a>
+    <a href="https://github.com/donkevlar/audiobookshelf-plus-app/releases/latest">Download Latest APK</a>
     ·
     <a href="https://github.com/donkevlar/audiobookshelf-plus/pkgs/container/audiobookshelf-plus">Docker Image (GHCR)</a>
     ·
@@ -46,10 +46,10 @@
 
 ## 📱 Companion Android App
 
-Pair this server with the **[Audiobookshelf Plus Android App](https://github.com/donkevlar/audiobookshelf-app)** for full EPUB3 Read-Along (streaming & offline), synced server branding & per-user themes, customizable Android Auto navigation tabs, and ExoPlayer audiobook streaming optimizations.
+Pair this server with the **[Audiobookshelf Plus Android App](https://github.com/donkevlar/audiobookshelf-plus-app)** for full EPUB3 Read-Along (streaming & offline), synced server branding & per-user themes, customizable Android Auto navigation tabs, and ExoPlayer audiobook streaming optimizations.
 
-- **Repository:** [donkevlar/audiobookshelf-app](https://github.com/donkevlar/audiobookshelf-app)
-- **Direct APK Download:** [Latest Android Release (APK)](https://github.com/donkevlar/audiobookshelf-app/releases/latest)
+- **Repository:** [donkevlar/audiobookshelf-plus-app](https://github.com/donkevlar/audiobookshelf-plus-app)
+- **Direct APK Download:** [Latest Android Release (APK)](https://github.com/donkevlar/audiobookshelf-plus-app/releases/latest)
 
 *(This server also remains 100% compatible with the upstream production Audiobookshelf mobile app.)*
 
