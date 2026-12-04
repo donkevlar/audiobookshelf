@@ -32,12 +32,17 @@
             <cards-narrator-card :key="entity.name" :narrator="entity" @hook:updated="updatedBookCard" class="mx-2e" />
           </template>
         </div>
+        <div v-if="shelf.type === 'collections'" class="flex items-center">
+          <template v-for="(entity, idx) in shelf.entities">
+            <cards-lazy-collection-card :key="entity.id" :index="idx" :collection-mount="entity" :bookshelf-view="$constants.BookshelfView.DETAIL" class="relative mx-2e shrink-0" style="position: relative; top: auto; left: auto" @hook:updated="updatedBookCard" @edit="editCollection" />
+          </template>
+        </div>
       </div>
     </div>
     <div class="relative">
-      <div class="relative text-center categoryPlacard transform z-30 top-0 left-4e md:left-8e w-44e rounded-md">
-        <div class="w-full h-full shinyBlack flex items-center justify-center rounded-xs border" :style="{ padding: `0em 0.5em` }">
-          <h2 :style="{ fontSize: 0.9 + 'em' }">{{ $strings[shelf.labelStringKey] }}</h2>
+      <div class="relative text-center categoryPlacard transform z-30 top-0 left-4e md:left-8e min-w-44e max-w-80e w-fit rounded-md">
+        <div class="w-full h-full shinyBlack flex items-center justify-center rounded-xs border" :style="{ padding: `0em 0.75em` }">
+          <h2 class="truncate" :title="shelfLabel" :style="{ fontSize: 0.9 + 'em' }">{{ shelfLabel }}</h2>
         </div>
       </div>
 
@@ -72,6 +77,9 @@ export default {
     }
   },
   computed: {
+    shelfLabel() {
+      return (this.shelf?.labelStringKey && this.$strings[this.shelf.labelStringKey]) || this.shelf?.label || ''
+    },
     sizeMultiplier() {
       return this.$store.getters['user/getSizeMultiplier']
     },
@@ -92,6 +100,9 @@ export default {
     },
     editAuthor(author) {
       this.$store.commit('globals/showEditAuthorModal', author)
+    },
+    editCollection(collection) {
+      this.$store.commit('globals/setEditCollection', collection)
     },
     editItem(libraryItem, tab = 'details') {
       var itemIds = this.shelf.entities.map((e) => e.id)

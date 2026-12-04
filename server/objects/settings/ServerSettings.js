@@ -25,11 +25,114 @@ const PATCHABLE_SETTINGS_KEYS = new Set([
   'timeFormat',
   'language',
   'chromecastEnabled',
-  'sortingIgnorePrefix'
+  'sortingIgnorePrefix',
+  'brandingTitle',
+  'brandingSubtitle',
+  'brandingLogoUrl',
+  'brandingColorScheme',
+  'brandingCustomColors'
 ])
+
+const VALID_BRANDING_SCHEMES = new Set(['default', 'midnight-slate', 'warm-espresso', 'forest-sage', 'nordic-graphite', 'deep-indigo', 'custom'])
+const BRANDING_COLOR_KEYS = ['bg', 'primary', 'secondary', 'accent']
+const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
 
 class ServerSettings {
   static patchableSettingsKeys = PATCHABLE_SETTINGS_KEYS
+  static validBrandingSchemes = VALID_BRANDING_SCHEMES
+
+  /**
+   * Validate a custom branding logo URL: allows only http(s) URLs or safe relative single-slash paths.
+   * Rejects javascript:, data:, vbscript:, protocol-relative //, and whitespace/control characters.
+   *
+   * @param {string} val
+   * @returns {boolean}
+   */
+  static isValidBrandingLogoUrl(val) {
+    if (typeof val !== 'string') return false
+    const trimmed = val.trim()
+    if (!trimmed || trimmed.length > 500) return false
+    if (/[\s\x00-\x1f]/.test(trimmed)) return false
+    if (trimmed.startsWith('/')) {
+      return !trimmed.startsWith('//') && !trimmed.startsWith('/\\')
+    }
+    try {
+      const parsed = new URL(trimmed)
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Validate and normalize branding fields in a settings update payload.
+   * Mutates `payload` in place with normalized values.
+   *
+   * @param {Object} payload
+   * @returns {string|null} error message if invalid, otherwise null
+   */
+  static validateBrandingUpdate(payload) {
+    if (payload.brandingTitle !== undefined) {
+      if (payload.brandingTitle === null || payload.brandingTitle === '') {
+        payload.brandingTitle = 'Audiobookshelf'
+      } else if (typeof payload.brandingTitle !== 'string') {
+        return 'brandingTitle must be a string'
+      } else {
+        const trimmed = payload.brandingTitle.trim()
+        if (trimmed.length > 80) return 'brandingTitle must be 80 characters or fewer'
+        payload.brandingTitle = trimmed || 'Audiobookshelf'
+      }
+    }
+
+    if (payload.brandingSubtitle !== undefined) {
+      if (payload.brandingSubtitle === null || payload.brandingSubtitle === '') {
+        payload.brandingSubtitle = null
+      } else if (typeof payload.brandingSubtitle !== 'string') {
+        return 'brandingSubtitle must be a string'
+      } else {
+        const trimmed = payload.brandingSubtitle.trim()
+        if (trimmed.length > 160) return 'brandingSubtitle must be 160 characters or fewer'
+        payload.brandingSubtitle = trimmed || null
+      }
+    }
+
+    if (payload.brandingLogoUrl !== undefined) {
+      if (payload.brandingLogoUrl === null || payload.brandingLogoUrl === '') {
+        payload.brandingLogoUrl = null
+      } else if (!ServerSettings.isValidBrandingLogoUrl(payload.brandingLogoUrl)) {
+        return 'brandingLogoUrl must be an http(s) URL or a relative path starting with /'
+      } else {
+        payload.brandingLogoUrl = payload.brandingLogoUrl.trim()
+      }
+    }
+
+    if (payload.brandingColorScheme !== undefined) {
+      if (typeof payload.brandingColorScheme !== 'string' || !VALID_BRANDING_SCHEMES.has(payload.brandingColorScheme)) {
+        return 'Invalid brandingColorScheme'
+      }
+    }
+
+    if (payload.brandingCustomColors !== undefined) {
+      if (payload.brandingCustomColors === null) {
+        payload.brandingCustomColors = null
+      } else if (typeof payload.brandingCustomColors !== 'object' || Array.isArray(payload.brandingCustomColors)) {
+        return 'brandingCustomColors must be an object or null'
+      } else {
+        const normalized = {}
+        for (const key of BRANDING_COLOR_KEYS) {
+          const val = payload.brandingCustomColors[key]
+          if (val === undefined || val === null || val === '') continue
+          if (typeof val !== 'string' || !HEX_COLOR_REGEX.test(val.trim())) {
+            return `Invalid hex color for brandingCustomColors.${key}`
+          }
+          normalized[key] = val.trim().toLowerCase()
+        }
+        payload.brandingCustomColors = Object.keys(normalized).length ? normalized : null
+      }
+    }
+
+    return null
+  }
   constructor(settings) {
     this.id = 'server-settings'
     /** @type {string} JWT secret key ONLY used when JWT_SECRET_KEY is not set in ENV */
@@ -84,6 +187,13 @@ class ServerSettings {
 
     this.version = packageJson.version
     this.buildNumber = packageJson.buildNumber
+
+    // Branding
+    this.brandingTitle = 'Audiobookshelf'
+    this.brandingSubtitle = null
+    this.brandingLogoUrl = null
+    this.brandingColorScheme = 'default'
+    this.brandingCustomColors = null
 
     // Auth settings
     this.authLoginCustomMessage = null
@@ -150,6 +260,24 @@ class ServerSettings {
     this.logLevel = settings.logLevel || Logger.logLevel
     this.version = settings.version || null
     this.buildNumber = settings.buildNumber || 0 // Added v2.4.5
+
+    // Branding
+    this.brandingTitle = typeof settings.brandingTitle === 'string' && settings.brandingTitle.trim() ? settings.brandingTitle.trim().slice(0, 80) : 'Audiobookshelf'
+    this.brandingSubtitle = typeof settings.brandingSubtitle === 'string' && settings.brandingSubtitle.trim() ? settings.brandingSubtitle.trim().slice(0, 160) : null
+    this.brandingLogoUrl = ServerSettings.isValidBrandingLogoUrl(settings.brandingLogoUrl) ? settings.brandingLogoUrl.trim() : null
+    this.brandingColorScheme = VALID_BRANDING_SCHEMES.has(settings.brandingColorScheme) ? settings.brandingColorScheme : 'default'
+    if (settings.brandingCustomColors && typeof settings.brandingCustomColors === 'object' && !Array.isArray(settings.brandingCustomColors)) {
+      const normalized = {}
+      for (const key of BRANDING_COLOR_KEYS) {
+        const val = settings.brandingCustomColors[key]
+        if (typeof val === 'string' && HEX_COLOR_REGEX.test(val.trim())) {
+          normalized[key] = val.trim().toLowerCase()
+        }
+      }
+      this.brandingCustomColors = Object.keys(normalized).length ? normalized : null
+    } else {
+      this.brandingCustomColors = null
+    }
 
     this.authLoginCustomMessage = sanitize(settings.authLoginCustomMessage) || null // Added v2.8.0
     this.authActiveAuthMethods = settings.authActiveAuthMethods || ['local']
@@ -262,6 +390,11 @@ class ServerSettings {
       logLevel: this.logLevel,
       version: this.version,
       buildNumber: this.buildNumber,
+      brandingTitle: this.brandingTitle,
+      brandingSubtitle: this.brandingSubtitle,
+      brandingLogoUrl: this.brandingLogoUrl,
+      brandingColorScheme: this.brandingColorScheme,
+      brandingCustomColors: this.brandingCustomColors,
       authLoginCustomMessage: this.authLoginCustomMessage,
       authActiveAuthMethods: this.authActiveAuthMethods,
       authOpenIDIssuerURL: this.authOpenIDIssuerURL,
@@ -306,6 +439,16 @@ class ServerSettings {
     delete json.authOpenIDAdvancedPermsClaim
     json.timeZone = ServerSettings.getHostTimeZone()
     return json
+  }
+
+  get branding() {
+    return {
+      title: this.brandingTitle || 'Audiobookshelf',
+      subtitle: this.brandingSubtitle || null,
+      logoUrl: this.brandingLogoUrl || null,
+      colorScheme: this.brandingColorScheme || 'default',
+      customColors: this.brandingCustomColors || null
+    }
   }
 
   get supportedAuthMethods() {
@@ -367,7 +510,8 @@ class ServerSettings {
     for (const key in payload) {
       if (!PATCHABLE_SETTINGS_KEYS.has(key)) continue
 
-      if (this[key] !== payload[key]) {
+      const changed = key === 'brandingCustomColors' ? JSON.stringify(this[key]) !== JSON.stringify(payload[key]) : this[key] !== payload[key]
+      if (changed) {
         if (key === 'logLevel') {
           Logger.setLogLevel(payload[key])
         }

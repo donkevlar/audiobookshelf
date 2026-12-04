@@ -6,6 +6,23 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.2',
+    version: '2.38.0+epub3.2',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-03T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Branding Module (\`/config/branding\`):** Customize webapp title, login subtitle, custom logo/favicon URL, and choose from **6 WCAG AA-verified color scheme presets** (Default, Midnight Slate, Warm Espresso, Forest Moss, Nordic Graphite, Deep Indigo) or custom 4-color palettes with live preview and contrast warnings.
+- **Library Home Page Customizer:** Drag-and-drop shelf reordering, toggle built-in shelves like **Discover** on/off (skipping disabled queries), build **Dynamic Filtered Rows** (Genres, Tags, Authors, Narrators, Series, Progress, Ebook, EPUB3 Read-Along, Explicit, custom sort & limit), and add **Collection Rows** (Specific Collection or All Collections).
+
+### Fixed
+- Fixed active sidebar indicator typo (\`route.iod\`) in Config navigation and defined missing \`--color-fg\` / \`--color-secondary\` theme tokens.`
+  },
+  {
     name: 'v2.38.0+epub3.1',
     version: '2.38.0+epub3.1',
     isFork: true,

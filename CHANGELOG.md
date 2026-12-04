@@ -23,6 +23,28 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.2] — 2026-12-03
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest` / `donkevlar/audiobookshelf:2.38.0-epub3.2`
+
+### Added
+- **Branding & Color Scheme Module (`/config/branding`)**:
+  - Customize the webapp **Application Title**, optional **Login Subtitle**, and optional **Custom Logo / Favicon URL** (with safe URL validation and live preview across Appbar, Login, Error pages, browser title, and favicon — exposed safely on `/status` while keeping `app: 'audiobookshelf'` intact).
+  - **6 WCAG AA-verified color scheme presets** (`Audiobookshelf Default`, `Midnight Slate`, `Warm Espresso`, `Forest Moss`, `Nordic Graphite`, `Deep Indigo`) plus a **Custom Colors** mode (`primary`, `bg`, `secondary`, `accent`) with automatic surface shading, live preview, and WCAG AA contrast warnings.
+  - Real-time branding sync across connected sessions via `server_settings_updated` socket broadcast and zero-flash cached startup via `localStorage`.
+- **Library Home Page Customizer**:
+  - Accessible via **Customize Home** in the Library Home toolbar and **Library Settings** (admin-only, persisted on `library.settings.homeShelves`).
+  - **Toggle & reorder built-in shelves** via drag-and-drop (`vuedraggable`) — disabling shelves like **Discover** completely skips their server queries, with optional custom shelf titles and item limits.
+  - **Dynamic Filtered Rows**: Create custom Home rows filtering by Genres, Tags, Authors, Narrators, Series (including Standalone / No Series), Progress (`not-started`, `in-progress`, `not-finished`, `finished`), Ebook, EPUB3 Read-Along, and Explicit status, with customizable sort field, direction, and item cap — strictly enforcing per-user explicit and tag permissions.
+  - **Collection Rows**: Pin a **Specific Collection** directly as a Home book row (works on both web and `audiobookshelf-app`) or add an **All Collections** browse row (web app, gated via `include=collections` for mobile app backwards compatibility).
+
+### Fixed
+- Fixed pre-existing `route.iod` typo in `ConfigSideNav.vue` so the active yellow sidebar indicator displays properly on config pages.
+- Added missing `--color-fg` and `--color-secondary` CSS tokens in `tailwind.css` and tokenized page background gradients, scrollbars, and track tables in `app.css`.
+
+---
+
 ## [v2.38.0+epub3.1] — 2026-12-03
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

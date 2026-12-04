@@ -7,6 +7,9 @@
 :root {
   --bookshelf-texture-img: url(~static/textures/wood_default.jpg);
   --bookshelf-divider-bg: linear-gradient(180deg, rgba(149, 119, 90, 1) 0%, rgba(103, 70, 37, 1) 17%, rgba(103, 70, 37, 1) 88%, rgba(71, 48, 25, 1) 100%);
+  --page-bg-image: linear-gradient(to right bottom, #2e2e2e, #303030, #313131, #333333, #353535, #343434, #323232, #313131, #2c2c2c, #282828, #232323, #1f1f1f);
+  --color-scrollbar: #855620;
+  --color-scrollbar-hover: #704922;
 }
 
 .page {
@@ -22,11 +25,11 @@
 
 #bookshelf {
   height: calc(100% - 40px);
-  background-image: linear-gradient(to right bottom, #2e2e2e, #303030, #313131, #333333, #353535, #343434, #323232, #313131, #2c2c2c, #282828, #232323, #1f1f1f);
+  background-image: var(--page-bg-image);
 
   /* For Firefox */
   scrollbar-width: thin;
-  scrollbar-color: #855620 rgba(0, 0, 0, 0);
+  scrollbar-color: var(--color-scrollbar) rgba(0, 0, 0, 0);
 }
 
 .bookshelf-row {
@@ -44,7 +47,7 @@
 }
 
 #page-wrapper {
-  background-image: linear-gradient(to right bottom, #2e2e2e, #303030, #313131, #333333, #353535, #343434, #323232, #313131, #2c2c2c, #282828, #232323, #1f1f1f);
+  background-image: var(--page-bg-image);
 }
 
 /* width */
@@ -63,13 +66,13 @@
 
 /* Handle */
 ::-webkit-scrollbar-thumb {
-  background: #855620;
+  background: var(--color-scrollbar);
   border-radius: 4px;
 }
 
 /* Handle on hover */
 ::-webkit-scrollbar-thumb:hover {
-  background: #704922;
+  background: var(--color-scrollbar-hover);
 }
 
 .no-scroll::-webkit-scrollbar {
@@ -99,19 +102,19 @@ input[type='number'] {
 .tracksTable {
   border-collapse: collapse;
   width: 100%;
-  border: 1px solid #474747;
+  border: 1px solid var(--color-black-300);
 }
 
 .tracksTable tr:nth-child(even) {
-  background-color: #2e2e2e;
+  background-color: var(--color-secondary);
 }
 
 .tracksTable tr {
-  background-color: #373838;
+  background-color: var(--color-bg);
 }
 
 .tracksTable tr:hover:not(:has(th)) {
-  background-color: #474747;
+  background-color: var(--color-black-300);
 }
 
 .tracksTable td {

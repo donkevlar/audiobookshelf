@@ -1,4 +1,5 @@
 import { checkForUpdate, currentVersion } from '@/plugins/version'
+import { DEFAULT_BRANDING, applyBranding, extractBrandingFromServerSettings } from '@/plugins/branding'
 import Vue from 'vue'
 const { Constants } = require('../plugins/constants')
 
@@ -6,6 +7,7 @@ export const state = () => ({
   Source: null,
   versionData: null,
   serverSettings: null,
+  branding: { ...DEFAULT_BRANDING },
   playbackSessionId: null,
   streamLibraryItem: null,
   streamEpisodeId: null,
@@ -36,6 +38,9 @@ export const getters = {
   getServerSetting: (state) => (key) => {
     if (!state.serverSettings) return null
     return state.serverSettings[key]
+  },
+  getBranding: (state) => {
+    return state.branding || { ...DEFAULT_BRANDING }
   },
   getLibraryItemIdStreaming: (state) => {
     return state.streamLibraryItem?.id || null
@@ -153,9 +158,19 @@ export const mutations = {
   setVersionData(state, versionData) {
     state.versionData = versionData
   },
+  setBranding(state, branding) {
+    if (!branding) return
+    state.branding = {
+      ...DEFAULT_BRANDING,
+      ...branding
+    }
+    applyBranding(state.branding, state.routerBasePath)
+  },
   setServerSettings(state, settings) {
     if (!settings) return
     state.serverSettings = settings
+    state.branding = extractBrandingFromServerSettings(settings)
+    applyBranding(state.branding, state.routerBasePath)
   },
   setPlaybackSessionId(state, playbackSessionId) {
     state.playbackSessionId = playbackSessionId

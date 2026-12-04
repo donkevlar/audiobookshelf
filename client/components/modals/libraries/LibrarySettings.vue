@@ -100,6 +100,15 @@
           </div>
         </div>
       </div>
+      <div v-if="library && library.id" class="p-2 pt-4 mt-2 w-full border-t border-white/10 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-sm font-semibold text-white">Library Home Layout</p>
+          <p class="text-xs text-gray-400">Toggle built-in shelves (like Discover), reorder rows, or add dynamic filtered and collection rows.</p>
+        </div>
+        <ui-btn color="bg-primary" small class="shrink-0" @click="$store.commit('globals/openHomeCustomizerModal', library.id)">
+          Customize Home
+        </ui-btn>
+      </div>
     </div>
   </div>
 </template>

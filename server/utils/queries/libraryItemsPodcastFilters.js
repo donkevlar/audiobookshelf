@@ -632,5 +632,138 @@ module.exports = {
         duration: podcast.dataValues.duration
       }
     })
+  },
+
+  /**
+   * 2-step distinct ID selection + hydration for custom dynamic Podcast Home shelves.
+   *
+   * @param {string} libraryId
+   * @param {import('../../models/User')} user
+   * @param {object} shelfConfig
+   * @param {string[]} include
+   * @param {number} defaultLimit
+   * @returns {Promise<{ libraryItems: import('../../models/LibraryItem')[], count: number }>}
+   */
+  async getPodcastsForCustomShelf(libraryId, user, shelfConfig, include = [], defaultLimit = 12) {
+    const filter = shelfConfig?.filter || {}
+    const limit = Math.max(1, Math.min(50, Number(shelfConfig?.limit) || defaultLimit || 12))
+    const sortBy = shelfConfig?.sortBy || 'addedAt'
+    const dir = shelfConfig?.sortDesc === false ? 'ASC' : 'DESC'
+
+    const userPermissionPodcastWhere = this.getUserPermissionPodcastWhereQuery(user)
+    const podcastWhere = [...userPermissionPodcastWhere.podcastWhere]
+    const replacements = { ...userPermissionPodcastWhere.replacements }
+
+    const step1Includes = [
+      {
+        model: Database.libraryItemModel,
+        required: true,
+        attributes: [],
+        where: { libraryId }
+      }
+    ]
+
+    if (Array.isArray(filter.genres) && filter.genres.length) {
+      replacements.filterGenres = filter.genres
+      if (filter.genresMatch === 'all') {
+        replacements.filterGenresCount = filter.genres.length
+        podcastWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(podcast.genres) WHERE json_valid(podcast.genres) AND json_each.value IN (:filterGenres)) = :filterGenresCount`))
+      } else {
+        podcastWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(podcast.genres) WHERE json_valid(podcast.genres) AND json_each.value IN (:filterGenres)) >= 1`))
+      }
+    }
+
+    if (Array.isArray(filter.tags) && filter.tags.length) {
+      replacements.filterTags = filter.tags
+      if (filter.tagsMatch === 'all') {
+        replacements.filterTagsCount = filter.tags.length
+        podcastWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(podcast.tags) WHERE json_valid(podcast.tags) AND json_each.value IN (:filterTags)) = :filterTagsCount`))
+      } else {
+        podcastWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(podcast.tags) WHERE json_valid(podcast.tags) AND json_each.value IN (:filterTags)) >= 1`))
+      }
+    }
+
+    if (filter.explicit === true) {
+      podcastWhere.push({ explicit: true })
+    } else if (filter.explicit === false) {
+      podcastWhere.push(Sequelize.literal(`(podcast.explicit = 0 OR podcast.explicit IS NULL)`))
+    }
+
+    let order = [[Sequelize.literal(`libraryItem.createdAt ${dir}`)]]
+    if (sortBy === 'title') {
+      const titleCol = global.ServerSettings?.sortingIgnorePrefix ? 'libraryItem.titleIgnorePrefix' : 'libraryItem.title'
+      order = [[Sequelize.literal(`${titleCol} COLLATE NOCASE ${dir}`)]]
+    } else if (sortBy === 'author') {
+      order = [[Sequelize.literal(`podcast.author COLLATE NOCASE ${dir}`)]]
+    } else if (sortBy === 'numEpisodes') {
+      order = [[Sequelize.literal(`(SELECT count(*) FROM podcastEpisodes pe WHERE pe.podcastId = podcast.id) ${dir}`)]]
+    } else if (sortBy === 'random') {
+      order = Database.sequelize.random()
+    }
+
+    const whereClause = podcastWhere.length ? { [Sequelize.Op.and]: podcastWhere } : {}
+    const [selection, count] = await Promise.all([
+      Database.podcastModel.findAll({
+        attributes: ['id'],
+        where: whereClause,
+        replacements,
+        include: step1Includes,
+        order,
+        limit,
+        subQuery: false
+      }),
+      Database.podcastModel.count({
+        where: whereClause,
+        replacements,
+        include: step1Includes,
+        distinct: true,
+        col: 'id'
+      })
+    ])
+
+    const selectedIds = selection.map((p) => p.id).filter(Boolean)
+    if (!selectedIds.length) {
+      return { libraryItems: [], count: 0 }
+    }
+
+    const libraryItemIncludes = []
+    if (include?.includes('rssfeed')) {
+      libraryItemIncludes.push({ model: Database.feedModel })
+    }
+
+    const podcasts = await Database.podcastModel.findAll({
+      where: {
+        id: { [Sequelize.Op.in]: selectedIds }
+      },
+      include: [
+        {
+          model: Database.libraryItemModel,
+          where: { libraryId },
+          include: libraryItemIncludes
+        },
+        {
+          model: Database.podcastEpisodeModel,
+          attributes: ['id', 'audioFile'],
+          separate: true
+        }
+      ],
+      subQuery: false
+    })
+
+    const podcastsById = new Map(podcasts.map((p) => [p.id, p]))
+    const ordered = selectedIds.map((id) => podcastsById.get(id)).filter(Boolean)
+
+    const libraryItems = ordered.map((podcastExpanded) => {
+      const libraryItem = podcastExpanded.libraryItem
+      const podcast = podcastExpanded
+      delete podcast.libraryItem
+      libraryItem.media = podcast
+      if (libraryItem.feeds?.length) {
+        libraryItem.rssFeed = libraryItem.feeds[0]
+      }
+      return libraryItem
+    })
+
+    return { libraryItems, count }
   }
 }

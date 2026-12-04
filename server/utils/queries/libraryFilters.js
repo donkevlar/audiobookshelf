@@ -698,5 +698,64 @@ module.exports = {
 
     Logger.debug(`Loaded filterdata in ${((Date.now() - start) / 1000).toFixed(2)}s`)
     return data
+  },
+
+  /**
+   * Execute a custom dynamic filtered Home shelf for either Book or Podcast libraries.
+   *
+   * @param {import('../../models/Library')} library
+   * @param {import('../../models/User')} user
+   * @param {object} shelfConfig
+   * @param {string[]} include
+   * @param {number} defaultLimit
+   * @returns {Promise<{ libraryItems: object[], count: number }>}
+   */
+  async getCustomFilterShelf(library, user, shelfConfig, include, defaultLimit) {
+    const loader = library.isBook ? libraryItemsBookFilters.getBooksForCustomShelf.bind(libraryItemsBookFilters) : libraryItemsPodcastFilters.getPodcastsForCustomShelf.bind(libraryItemsPodcastFilters)
+    const { libraryItems, count } = await loader(library.id, user, shelfConfig, include, defaultLimit)
+    return {
+      libraryItems: libraryItems.map((li) => {
+        const oldLibraryItem = li.toOldJSONMinified()
+        if (li.rssFeed) {
+          oldLibraryItem.rssFeed = li.rssFeed.toOldJSONMinified()
+        }
+        return oldLibraryItem
+      }),
+      count
+    }
+  },
+
+  /**
+   * Fetch books from a single Collection for a custom Home shelf.
+   *
+   * @param {import('../../models/Library')} library
+   * @param {import('../../models/User')} user
+   * @param {object} shelfConfig
+   * @param {string[]} include
+   * @param {number} defaultLimit
+   */
+  async getCollectionBooksShelf(library, user, shelfConfig, include, defaultLimit) {
+    if (!library.isBook || !shelfConfig?.collectionId) {
+      return { collectionName: null, libraryItems: [], count: 0 }
+    }
+    const limit = Math.max(1, Math.min(50, Number(shelfConfig.limit) || defaultLimit || 20))
+    return Database.collectionModel.getHomeShelfForCollection(shelfConfig.collectionId, library.id, user, include, limit)
+  },
+
+  /**
+   * Fetch all accessible Collections in a Book library for an "All Collections" Home shelf.
+   *
+   * @param {import('../../models/Library')} library
+   * @param {import('../../models/User')} user
+   * @param {object} shelfConfig
+   * @param {string[]} include
+   * @param {number} defaultLimit
+   */
+  async getAllCollectionsShelf(library, user, shelfConfig, include, defaultLimit) {
+    if (!library.isBook) {
+      return { collections: [], count: 0 }
+    }
+    const limit = Math.max(1, Math.min(50, Number(shelfConfig?.limit) || defaultLimit || 12))
+    return Database.collectionModel.getHomeShelfAllCollections(library.id, user, include, limit)
   }
 }

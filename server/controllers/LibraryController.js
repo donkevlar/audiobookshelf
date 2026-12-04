@@ -17,6 +17,7 @@ const naturalSort = createNewSortInstance({
 
 const LibraryScanner = require('../scanner/LibraryScanner')
 const Epub3Scanner = require('../scanner/Epub3Scanner')
+const { normalizeAndValidateHomeShelves } = require('../utils/homeShelves')
 const Scanner = require('../scanner/Scanner')
 const Database = require('../Database')
 const Watcher = require('../Watcher')
@@ -207,6 +208,12 @@ class LibraryController {
           } else if (key === 'epub3Folders') {
             // Deferred until standard folders are resolved below so we can verify non-overlap
             continue
+          } else if (key === 'homeShelves') {
+            const { homeShelves, error: shelfError } = normalizeAndValidateHomeShelves(req.body.settings.homeShelves, mediaType)
+            if (shelfError) {
+              return res.status(400).send(shelfError)
+            }
+            newLibraryPayload.settings.homeShelves = homeShelves
           } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion') {
             if (!req.body.settings[key]) continue
             if (typeof req.body.settings[key] !== 'string') {
@@ -490,6 +497,17 @@ class LibraryController {
             hasUpdates = true
             updatedSettings[key] = [...req.body.settings[key]]
             Logger.debug(`[LibraryController] Library "${req.library.name}" updating setting "${key}" to "${updatedSettings[key]}"`)
+          }
+        } else if (key === 'homeShelves') {
+          const { homeShelves, error: shelfError } = normalizeAndValidateHomeShelves(req.body.settings.homeShelves, req.library.mediaType)
+          if (shelfError) {
+            Logger.error(`[LibraryController] ${shelfError}`)
+            return res.status(400).send(shelfError)
+          }
+          if (JSON.stringify(homeShelves) !== JSON.stringify(updatedSettings.homeShelves ?? null)) {
+            hasUpdates = true
+            updatedSettings.homeShelves = homeShelves
+            Logger.debug(`[LibraryController] Library "${req.library.name}" updated homeShelves (${homeShelves ? homeShelves.length : 'default'})`)
           }
         } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion') {
           if (req.body.settings[key] !== null && typeof req.body.settings[key] !== 'string') {

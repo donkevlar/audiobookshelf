@@ -96,6 +96,16 @@
       <!-- home page -->
       <template v-else-if="isHome">
         <div class="grow" />
+        <button
+          v-if="userIsAdminOrUp"
+          type="button"
+          class="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-gray-200 hover:text-white bg-primary/60 hover:bg-primary border border-white/10 cursor-pointer transition-colors"
+          title="Customize Library Home"
+          @click="openHomeCustomizer"
+        >
+          <span class="material-symbols text-base">tune</span>
+          <span class="hidden sm:inline">Customize Home</span>
+        </button>
         <ui-context-menu-dropdown v-if="contextMenuItems.length" :items="contextMenuItems" :menu-width="110" class="ml-2" @action="contextMenuAction" />
       </template>
     </div>
@@ -512,6 +522,9 @@ export default {
         this.$toast.error(this.$strings.ToastMatchAllAuthorsFailed)
       }
       this.processingAuthors = false
+    },
+    openHomeCustomizer() {
+      this.$store.commit('globals/openHomeCustomizerModal', this.currentLibraryId)
     },
     removeAllIssues() {
       if (confirm(`Are you sure you want to remove all library items with issues?\n\nNote: This will not delete any files`)) {

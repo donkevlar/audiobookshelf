@@ -21,6 +21,7 @@
     <modals-rssfeed-open-close-modal />
     <modals-raw-cover-preview-modal />
     <modals-share-modal />
+    <modals-libraries-home-customizer-modal />
     <prompt-confirm />
     <readers-reader />
   </div>
@@ -477,6 +478,14 @@ export default {
       // Custom metadata provider Listeners
       this.socket.on('custom_metadata_provider_added', this.customMetadataProviderAdded)
       this.socket.on('custom_metadata_provider_removed', this.customMetadataProviderRemoved)
+
+      // Server settings live updates (e.g. branding)
+      this.socket.on('server_settings_updated', this.serverSettingsUpdated)
+    },
+    serverSettingsUpdated(serverSettings) {
+      if (serverSettings) {
+        this.$store.commit('setServerSettings', serverSettings)
+      }
     },
     showUpdateToast(versionData) {
       var ignoreVersion = localStorage.getItem('ignoreVersion')

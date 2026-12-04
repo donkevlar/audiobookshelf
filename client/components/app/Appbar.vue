@@ -3,11 +3,12 @@
     <div id="appbar" role="toolbar" aria-label="Appbar" class="absolute top-0 bottom-0 left-0 w-full h-full px-2 md:px-6 py-1 z-60">
       <div class="flex h-full items-center">
         <nuxt-link to="/">
-          <img src="~static/icon.svg" :alt="$strings.ButtonHome" class="w-8 min-w-8 h-8 mr-2 sm:w-10 sm:min-w-10 sm:h-10 sm:mr-4" />
+          <img v-if="customLogoSrc && !logoFailed" :src="customLogoSrc" :alt="brandingTitle" class="w-8 min-w-8 h-8 mr-2 sm:w-10 sm:min-w-10 sm:h-10 sm:mr-4 object-contain" @error="logoFailed = true" />
+          <img v-else src="~static/icon.svg" :alt="$strings.ButtonHome" class="w-8 min-w-8 h-8 mr-2 sm:w-10 sm:min-w-10 sm:h-10 sm:mr-4" />
         </nuxt-link>
 
         <nuxt-link to="/">
-          <h1 class="text-xl mr-6 hidden lg:block hover:underline">audiobookshelf</h1>
+          <h1 class="text-xl mr-6 hidden lg:block hover:underline">{{ brandingTitle }}</h1>
         </nuxt-link>
 
         <ui-libraries-dropdown class="mr-2" />
@@ -84,13 +85,31 @@
 </template>
 
 <script>
+import { resolveBrandingLogoUrl } from '@/plugins/branding'
+
 export default {
   data() {
     return {
-      totalEntities: 0
+      totalEntities: 0,
+      logoFailed: false
+    }
+  },
+  watch: {
+    customLogoSrc() {
+      this.logoFailed = false
     }
   },
   computed: {
+    branding() {
+      return this.$store.getters.getBranding
+    },
+    brandingTitle() {
+      const title = this.branding?.title
+      return !title || title === 'Audiobookshelf' ? 'audiobookshelf' : title
+    },
+    customLogoSrc() {
+      return resolveBrandingLogoUrl(this.branding?.logoUrl, this.$store.state.routerBasePath)
+    },
     currentLibrary() {
       return this.$store.getters['libraries/getCurrentLibrary']
     },

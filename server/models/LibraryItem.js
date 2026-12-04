@@ -338,6 +338,11 @@ class LibraryItem extends Model {
   static async getPersonalizedShelves(library, user, include, limit) {
     const fullStart = Date.now() // Used for testing load times
 
+    // Custom Home Shelves layout configured on library.settings.homeShelves
+    if (Array.isArray(library.settings?.homeShelves)) {
+      return this.getCustomizedPersonalizedShelves(library, user, include, limit, fullStart)
+    }
+
     const shelves = []
 
     const timed = async (loader) => {
@@ -555,6 +560,155 @@ class LibraryItem extends Model {
 
     Logger.debug(`Loaded ${shelves.length} personalized shelves in ${((Date.now() - fullStart) / 1000).toFixed(2)}s`)
 
+    return shelves
+  }
+
+  /**
+   * Build personalized shelves according to `library.settings.homeShelves`.
+   * Skips disabled built-in queries completely and evaluates dynamic filtered / collection rows concurrently.
+   *
+   * @param {import('./Library')} library
+   * @param {import('./User')} user
+   * @param {string[]} include
+   * @param {number} limit
+   * @param {number} fullStart
+   * @returns {Promise<object[]>}
+   */
+  static async getCustomizedPersonalizedShelves(library, user, include, limit, fullStart) {
+    const configured = (library.settings?.homeShelves || []).filter((entry) => entry && entry.enabled !== false)
+    if (!configured.length) {
+      Logger.debug(`Loaded 0 customized personalized shelves (all disabled) in ${((Date.now() - fullStart) / 1000).toFixed(2)}s`)
+      return []
+    }
+
+    const baseLimit = Number(limit) || 10
+    const inProgressShelves = configured.filter((s) => s.kind === 'builtin' && (s.id === 'continue-listening' || s.id === 'continue-reading'))
+    const finishedShelves = configured.filter((s) => s.kind === 'builtin' && (s.id === 'listen-again' || s.id === 'read-again'))
+
+    const inProgressLimit = inProgressShelves.length ? Math.max(...inProgressShelves.map((s) => Number(s.limit) || baseLimit)) : 0
+    const finishedLimit = finishedShelves.length ? Math.max(...finishedShelves.map((s) => Number(s.limit) || baseLimit)) : 0
+
+    // Kick off shared queries only if at least one dependent shelf is enabled
+    const inProgressPromise = inProgressShelves.length ? libraryFilters.getMediaItemsInProgress(library, user, include, inProgressLimit, false) : null
+    const finishedPromise = finishedShelves.length ? libraryFilters.getMediaFinished(library, user, include, finishedLimit) : null
+
+    const loadShelf = async (entry) => {
+      const shelfLimit = Number(entry.limit) || baseLimit
+
+      if (entry.kind === 'builtin') {
+        const makeBuiltin = (defaultLabel, defaultKey, type, entities, total) => {
+          if (!entities || !entities.length) return null
+          return {
+            id: entry.id,
+            label: entry.label || defaultLabel,
+            labelStringKey: entry.label ? null : defaultKey,
+            type,
+            entities,
+            total
+          }
+        }
+
+        if (entry.id === 'continue-listening' && inProgressPromise) {
+          const payload = await inProgressPromise
+          const items = (payload.items || []).filter((li) => li.media.numTracks || li.mediaType === 'podcast').slice(0, shelfLimit)
+          return makeBuiltin('Continue Listening', 'LabelContinueListening', library.isPodcast ? 'episode' : 'book', items, payload.count)
+        }
+        if (entry.id === 'continue-reading' && library.isBook && inProgressPromise) {
+          const payload = await inProgressPromise
+          const items = (payload.items || []).filter((li) => li.media.ebookFormat && !li.media.numTracks).slice(0, shelfLimit)
+          return makeBuiltin('Continue Reading', 'LabelContinueReading', 'book', items, payload.count)
+        }
+        if (entry.id === 'continue-series' && library.isBook) {
+          const payload = await libraryFilters.getLibraryItemsContinueSeries(library, user, include, shelfLimit)
+          return makeBuiltin('Continue Series', 'LabelContinueSeries', 'book', payload.libraryItems, payload.count)
+        }
+        if (entry.id === 'recently-added') {
+          const payload = await libraryFilters.getLibraryItemsMostRecentlyAdded(library, user, include, shelfLimit)
+          return makeBuiltin('Recently Added', 'LabelRecentlyAdded', library.mediaType, payload.libraryItems, payload.count)
+        }
+        if (entry.id === 'recent-series' && library.isBook) {
+          const seriesLimit = Number(entry.limit) || 5
+          const payload = await libraryFilters.getSeriesMostRecentlyAdded(library, user, include, seriesLimit)
+          return makeBuiltin('Recent Series', 'LabelRecentSeries', 'series', payload.series, payload.count)
+        }
+        if (entry.id === 'discover' && library.isBook) {
+          const payload = await libraryFilters.getLibraryItemsToDiscover(library, user, include, shelfLimit)
+          return makeBuiltin('Discover', 'LabelDiscover', library.mediaType, payload.libraryItems, payload.count)
+        }
+        if (entry.id === 'listen-again' && finishedPromise) {
+          const payload = await finishedPromise
+          const items = (payload.items || []).filter((li) => li.media.numTracks || li.mediaType === 'podcast').slice(0, shelfLimit)
+          return makeBuiltin('Listen Again', 'LabelListenAgain', library.isPodcast ? 'episode' : 'book', items, payload.count)
+        }
+        if (entry.id === 'read-again' && library.isBook && finishedPromise) {
+          const payload = await finishedPromise
+          const items = (payload.items || []).filter((li) => li.media.ebookFormat && !li.media.numTracks).slice(0, shelfLimit)
+          return makeBuiltin('Read Again', 'LabelReadAgain', 'book', items, payload.count)
+        }
+        if (entry.id === 'newest-authors' && library.isBook) {
+          const payload = await libraryFilters.getNewestAuthors(library, user, shelfLimit)
+          return makeBuiltin('Newest Authors', 'LabelNewestAuthors', 'authors', payload.authors, payload.count)
+        }
+        if (entry.id === 'newest-episodes' && library.isPodcast) {
+          const payload = await libraryFilters.getNewestPodcastEpisodes(library, user, shelfLimit)
+          return makeBuiltin('Newest Episodes', 'LabelNewestEpisodes', 'episode', payload.libraryItems, payload.count)
+        }
+        return null
+      }
+
+      if (entry.kind === 'filter') {
+        const payload = await libraryFilters.getCustomFilterShelf(library, user, entry, include, shelfLimit)
+        if (!payload.libraryItems.length) return null
+        return {
+          id: entry.id,
+          label: entry.label,
+          labelStringKey: null,
+          type: library.mediaType,
+          entities: payload.libraryItems,
+          total: payload.count
+        }
+      }
+
+      if (entry.kind === 'collection' && library.isBook) {
+        const payload = await libraryFilters.getCollectionBooksShelf(library, user, entry, include, shelfLimit)
+        if (!payload.libraryItems.length) return null
+        return {
+          id: entry.id,
+          label: entry.label || payload.collectionName || 'Collection',
+          labelStringKey: null,
+          type: 'book',
+          entities: payload.libraryItems,
+          total: payload.count
+        }
+      }
+
+      if (entry.kind === 'collections' && library.isBook && include?.includes('collections')) {
+        const payload = await libraryFilters.getAllCollectionsShelf(library, user, entry, include, shelfLimit)
+        if (!payload.collections.length) return null
+        return {
+          id: entry.id,
+          label: entry.label || 'Collections',
+          labelStringKey: entry.label ? null : 'LabelCollections',
+          type: 'collections',
+          entities: payload.collections,
+          total: payload.count
+        }
+      }
+
+      return null
+    }
+
+    const resolved = await Promise.all(
+      configured.map((entry) =>
+        loadShelf(entry).catch((error) => {
+          Logger.error(`[LibraryItem] Failed to load custom Home shelf "${entry.id}" (${entry.kind})`, error)
+          return null
+        })
+      )
+    )
+
+    const shelves = resolved.filter(Boolean)
+    Logger.debug(`Loaded ${shelves.length} customized personalized shelves in ${((Date.now() - fullStart) / 1000).toFixed(2)}s`)
     return shelves
   }
 

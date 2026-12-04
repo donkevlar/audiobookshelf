@@ -4,27 +4,34 @@
     <widgets-cover-size-widget class="fixed right-4 z-50" :style="{ bottom: streamLibraryItem ? '181px' : '16px' }" />
 
     <div v-if="loaded && !shelves.length && !search" class="w-full flex flex-col items-center justify-center py-12">
-      <p class="text-center text-2xl mb-4 py-4">{{ $getString('MessageXLibraryIsEmpty', [libraryName]) }}</p>
-      <div v-if="userIsAdminOrUp" class="flex">
-        <ui-btn to="/config" color="bg-primary" class="w-52 mr-2">{{ $strings.ButtonConfigureScanner }}</ui-btn>
-        <ui-btn color="bg-success" class="w-52" :loading="isScanningLibrary || tempIsScanning" @click="scan">{{ $strings.ButtonScanLibrary }}</ui-btn>
-      </div>
+      <template v-if="hasCustomHomeShelves">
+        <p class="text-center text-2xl mb-2 py-2">No home shelves to display</p>
+        <p class="text-center text-sm text-gray-400 mb-6">Your custom home layout currently has no matching or enabled shelves.</p>
+        <ui-btn v-if="userIsAdminOrUp" color="bg-primary" @click="openHomeCustomizer">Customize Home</ui-btn>
+      </template>
+      <template v-else>
+        <p class="text-center text-2xl mb-4 py-4">{{ $getString('MessageXLibraryIsEmpty', [libraryName]) }}</p>
+        <div v-if="userIsAdminOrUp" class="flex">
+          <ui-btn to="/config" color="bg-primary" class="w-52 mr-2">{{ $strings.ButtonConfigureScanner }}</ui-btn>
+          <ui-btn color="bg-success" class="w-52" :loading="isScanningLibrary || tempIsScanning" @click="scan">{{ $strings.ButtonScanLibrary }}</ui-btn>
+        </div>
+      </template>
     </div>
     <div v-else-if="loaded && !shelves.length && search" class="w-full h-40 flex items-center justify-center">
       <p class="text-center text-xl py-4">{{ $strings.MessageBookshelfNoResultsForQuery }}</p>
     </div>
     <!-- Alternate plain view -->
     <div v-else-if="isAlternativeBookshelfView" class="w-full mb-24e">
-      <template v-for="(shelf, index) in supportedShelves">
-        <widgets-item-slider :shelf-id="shelf.id" :key="index + '.'" :items="shelf.entities" :continue-listening-shelf="shelf.id === 'continue-listening' || shelf.id === 'continue-reading'" :type="shelf.type" class="bookshelf-row pl-8e my-6e" @selectEntity="(payload) => selectEntity(payload, index)">
-          <h2 class="font-semibold text-gray-100">{{ $strings[shelf.labelStringKey] }}</h2>
+      <template v-for="shelf in supportedShelves">
+        <widgets-item-slider :shelf-id="shelf.id" :key="shelf.id" :items="shelf.entities" :continue-listening-shelf="shelf.id === 'continue-listening' || shelf.id === 'continue-reading'" :type="shelf.type" class="bookshelf-row pl-8e my-6e" @selectEntity="(payload) => selectEntity(payload, shelf.id)">
+          <h2 class="font-semibold text-gray-100">{{ getShelfLabel(shelf) }}</h2>
         </widgets-item-slider>
       </template>
     </div>
     <!-- Regular bookshelf view -->
     <div v-else class="w-full">
       <template v-for="(shelf, index) in supportedShelves">
-        <app-book-shelf-row :key="index" :index="index" :shelf="shelf" :size-multiplier="sizeMultiplier" :book-cover-width="bookCoverWidth" :book-cover-aspect-ratio="coverAspectRatio" :continue-listening-shelf="shelf.id === 'continue-listening' || shelf.id === 'continue-reading'" @selectEntity="(payload) => selectEntity(payload, index)" />
+        <app-book-shelf-row :key="shelf.id" :index="index" :shelf="shelf" :size-multiplier="sizeMultiplier" :book-cover-width="bookCoverWidth" :book-cover-aspect-ratio="coverAspectRatio" :continue-listening-shelf="shelf.id === 'continue-listening' || shelf.id === 'continue-reading'" @selectEntity="(payload) => selectEntity(payload, shelf.id)" />
       </template>
     </div>
   </div>
@@ -52,7 +59,13 @@ export default {
   },
   computed: {
     supportedShelves() {
-      return this.shelves.filter((shelf) => ['book', 'podcast', 'episode', 'series', 'authors', 'narrators'].includes(shelf.type))
+      return this.shelves.filter((shelf) => ['book', 'podcast', 'episode', 'series', 'authors', 'narrators', 'collections'].includes(shelf.type))
+    },
+    currentLibrary() {
+      return this.$store.getters['libraries/getCurrentLibrary']
+    },
+    hasCustomHomeShelves() {
+      return Array.isArray(this.currentLibrary?.settings?.homeShelves)
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
@@ -94,8 +107,15 @@ export default {
     }
   },
   methods: {
-    selectEntity({ entity, shiftKey }, shelfIndex) {
-      const shelf = this.shelves[shelfIndex]
+    getShelfLabel(shelf) {
+      return (shelf.labelStringKey && this.$strings[shelf.labelStringKey]) || shelf.label || ''
+    },
+    openHomeCustomizer() {
+      this.$store.commit('globals/openHomeCustomizerModal', this.currentLibraryId)
+    },
+    selectEntity({ entity, shiftKey }, shelfId) {
+      const shelf = this.shelves.find((s) => s.id === shelfId)
+      if (!shelf) return
       const entityShelfIndex = shelf.entities.findIndex((ent) => ent.id === entity.id)
       const indexOf = shelf.shelfStartIndex + entityShelfIndex
 
@@ -179,7 +199,7 @@ export default {
       const limitQuery = limit ? `&limit=${limit}` : ''
 
       const categories = await this.$axios
-        .$get(`/api/libraries/${this.currentLibraryId}/personalized?include=rssfeed,numEpisodesIncomplete,share${limitQuery}`)
+        .$get(`/api/libraries/${this.currentLibraryId}/personalized?include=rssfeed,numEpisodesIncomplete,share,collections${limitQuery}`)
         .then((data) => {
           return data
         })
@@ -468,8 +488,22 @@ export default {
         }
       })
     },
+    libraryUpdatedEvt(library) {
+      if (!this.search && library && library.id === this.currentLibraryId) {
+        this.fetchCategories()
+      }
+    },
+    collectionChangedEvt(collection) {
+      if (!this.search && collection && collection.libraryId === this.currentLibraryId && this.hasCustomHomeShelves) {
+        this.fetchCategories()
+      }
+    },
     initListeners() {
       if (this.$root.socket) {
+        this.$root.socket.on('library_updated', this.libraryUpdatedEvt)
+        this.$root.socket.on('collection_added', this.collectionChangedEvt)
+        this.$root.socket.on('collection_updated', this.collectionChangedEvt)
+        this.$root.socket.on('collection_removed', this.collectionChangedEvt)
         this.$root.socket.on('user_updated', this.userUpdated)
         this.$root.socket.on('author_updated', this.authorUpdated)
         this.$root.socket.on('author_removed', this.authorRemoved)
@@ -487,6 +521,10 @@ export default {
     },
     removeListeners() {
       if (this.$root.socket) {
+        this.$root.socket.off('library_updated', this.libraryUpdatedEvt)
+        this.$root.socket.off('collection_added', this.collectionChangedEvt)
+        this.$root.socket.off('collection_updated', this.collectionChangedEvt)
+        this.$root.socket.off('collection_removed', this.collectionChangedEvt)
         this.$root.socket.off('user_updated', this.userUpdated)
         this.$root.socket.off('author_updated', this.authorUpdated)
         this.$root.socket.off('author_removed', this.authorRemoved)

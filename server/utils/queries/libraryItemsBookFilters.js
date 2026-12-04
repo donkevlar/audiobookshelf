@@ -1352,5 +1352,246 @@ module.exports = {
         duration: book.duration
       }
     })
+  },
+
+  /**
+   * 2-step distinct ID selection + hydration for custom dynamic Home shelves.
+   * Always enforces per-user explicit content and tag permissions.
+   *
+   * @param {string} libraryId
+   * @param {import('../../models/User')} user
+   * @param {object} shelfConfig
+   * @param {string[]} include
+   * @param {number} defaultLimit
+   * @returns {Promise<{ libraryItems: import('../../models/LibraryItem')[], count: number }>}
+   */
+  async getBooksForCustomShelf(libraryId, user, shelfConfig, include = [], defaultLimit = 12) {
+    const filter = shelfConfig?.filter || {}
+    const limit = Math.max(1, Math.min(50, Number(shelfConfig?.limit) || defaultLimit || 12))
+    const sortBy = shelfConfig?.sortBy || 'addedAt'
+    const dir = shelfConfig?.sortDesc === false ? 'ASC' : 'DESC'
+
+    const userPermissionBookWhere = this.getUserPermissionBookWhereQuery(user)
+    const bookWhere = [...userPermissionBookWhere.bookWhere]
+    const replacements = { ...userPermissionBookWhere.replacements }
+
+    const step1Includes = [
+      {
+        model: Database.libraryItemModel,
+        required: true,
+        attributes: [],
+        where: { libraryId }
+      }
+    ]
+
+    // Genres
+    if (Array.isArray(filter.genres) && filter.genres.length) {
+      replacements.filterGenres = filter.genres
+      if (filter.genresMatch === 'all') {
+        replacements.filterGenresCount = filter.genres.length
+        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(book.genres) WHERE json_valid(book.genres) AND json_each.value IN (:filterGenres)) = :filterGenresCount`))
+      } else {
+        bookWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(book.genres) WHERE json_valid(book.genres) AND json_each.value IN (:filterGenres)) >= 1`))
+      }
+    }
+
+    // Tags (AND-ed with user tag permissions)
+    if (Array.isArray(filter.tags) && filter.tags.length) {
+      replacements.filterTags = filter.tags
+      if (filter.tagsMatch === 'all') {
+        replacements.filterTagsCount = filter.tags.length
+        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(book.tags) WHERE json_valid(book.tags) AND json_each.value IN (:filterTags)) = :filterTagsCount`))
+      } else {
+        bookWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(book.tags) WHERE json_valid(book.tags) AND json_each.value IN (:filterTags)) >= 1`))
+      }
+    }
+
+    // Narrators
+    if (Array.isArray(filter.narrators) && filter.narrators.length) {
+      replacements.filterNarrators = filter.narrators
+      if (filter.narratorsMatch === 'all') {
+        replacements.filterNarratorsCount = filter.narrators.length
+        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(book.narrators) WHERE json_valid(book.narrators) AND json_each.value IN (:filterNarrators)) = :filterNarratorsCount`))
+      } else {
+        bookWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(book.narrators) WHERE json_valid(book.narrators) AND json_each.value IN (:filterNarrators)) >= 1`))
+      }
+    }
+
+    // Authors
+    if (Array.isArray(filter.authors) && filter.authors.length) {
+      replacements.filterAuthorIds = filter.authors
+      if (filter.authorsMatch === 'all') {
+        replacements.filterAuthorIdsCount = filter.authors.length
+        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT ba.authorId) FROM bookAuthors ba WHERE ba.bookId = book.id AND ba.authorId IN (:filterAuthorIds)) = :filterAuthorIdsCount`))
+      } else {
+        bookWhere.push(Sequelize.literal(`EXISTS (SELECT 1 FROM bookAuthors ba WHERE ba.bookId = book.id AND ba.authorId IN (:filterAuthorIds))`))
+      }
+    }
+
+    // Series (supports specific series IDs and/or 'no-series')
+    if (Array.isArray(filter.series) && filter.series.length) {
+      const includeNoSeries = filter.series.includes('no-series')
+      const seriesIds = filter.series.filter((id) => id !== 'no-series')
+      const seriesPredicates = []
+      if (seriesIds.length) {
+        replacements.filterSeriesIds = seriesIds
+        seriesPredicates.push(Sequelize.literal(`EXISTS (SELECT 1 FROM bookSeries bs WHERE bs.bookId = book.id AND bs.seriesId IN (:filterSeriesIds))`))
+      }
+      if (includeNoSeries) {
+        seriesPredicates.push(Sequelize.literal(`NOT EXISTS (SELECT 1 FROM bookSeries bs WHERE bs.bookId = book.id)`))
+      }
+      if (seriesPredicates.length === 1) {
+        bookWhere.push(seriesPredicates[0])
+      } else if (seriesPredicates.length > 1) {
+        bookWhere.push({ [Sequelize.Op.or]: seriesPredicates })
+      }
+    }
+
+    // Progress
+    if (filter.progress && user?.id) {
+      step1Includes.push({
+        model: Database.mediaProgressModel,
+        required: false,
+        attributes: [],
+        where: { userId: user.id }
+      })
+
+      if (filter.progress === 'not-started') {
+        bookWhere.push(Sequelize.literal(`COALESCE(mediaProgresses.isFinished, 0) = 0 AND COALESCE(mediaProgresses.currentTime, 0) <= 0 AND COALESCE(mediaProgresses.ebookProgress, 0) <= 0`))
+      } else if (filter.progress === 'in-progress') {
+        bookWhere.push(Sequelize.literal(`COALESCE(mediaProgresses.isFinished, 0) = 0 AND (COALESCE(mediaProgresses.currentTime, 0) > 0 OR COALESCE(mediaProgresses.ebookProgress, 0) > 0)`))
+      } else if (filter.progress === 'finished') {
+        bookWhere.push(Sequelize.literal(`COALESCE(mediaProgresses.isFinished, 0) = 1`))
+      } else if (filter.progress === 'not-finished') {
+        bookWhere.push(Sequelize.literal(`COALESCE(mediaProgresses.isFinished, 0) = 0`))
+      }
+    }
+
+    // Has Ebook (includes linked EPUB3 files as well as primary ebookFile)
+    if (filter.hasEbook === true) {
+      bookWhere.push(Sequelize.literal(`(book.ebookFile IS NOT NULL OR (json_valid(libraryItem.extraData) AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL))`))
+    } else if (filter.hasEbook === false) {
+      bookWhere.push(Sequelize.literal(`(book.ebookFile IS NULL AND (libraryItem.extraData IS NULL OR NOT json_valid(libraryItem.extraData) OR json_extract(libraryItem.extraData, '$.epub3File') IS NULL))`))
+    }
+
+    // Has EPUB3 Read-Along
+    if (filter.hasEpub3 === true) {
+      bookWhere.push(
+        Sequelize.literal(`((json_valid(libraryItem.extraData) AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL) OR (json_valid(book.ebookFile) AND json_extract(book.ebookFile, '$.hasMediaOverlays') = 1))`)
+      )
+    } else if (filter.hasEpub3 === false) {
+      bookWhere.push(
+        Sequelize.literal(`NOT ((json_valid(libraryItem.extraData) AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL) OR (json_valid(book.ebookFile) AND json_extract(book.ebookFile, '$.hasMediaOverlays') = 1))`)
+      )
+    }
+
+    // Explicit
+    if (filter.explicit === true) {
+      bookWhere.push({ explicit: true })
+    } else if (filter.explicit === false) {
+      bookWhere.push(Sequelize.literal(`(book.explicit = 0 OR book.explicit IS NULL)`))
+    }
+
+    // Order
+    let order = [[Sequelize.literal(`libraryItem.createdAt ${dir}`)]]
+    if (sortBy === 'title') {
+      const titleCol = global.ServerSettings?.sortingIgnorePrefix ? 'libraryItem.titleIgnorePrefix' : 'libraryItem.title'
+      order = [[Sequelize.literal(`${titleCol} COLLATE NOCASE ${dir}`)]]
+    } else if (sortBy === 'author') {
+      order = [[Sequelize.literal(`libraryItem.authorNamesFirstLast COLLATE NOCASE ${dir}`)]]
+    } else if (sortBy === 'publishedYear') {
+      order = [[Sequelize.literal(`CASE WHEN book.publishedYear IS NULL OR book.publishedYear = '' THEN 1 ELSE 0 END ASC, CAST(book.publishedYear AS INTEGER) ${dir}`)]]
+    } else if (sortBy === 'duration') {
+      order = [[Sequelize.literal(`COALESCE(book.duration, 0) ${dir}`)]]
+    } else if (sortBy === 'random') {
+      order = Database.sequelize.random()
+    }
+
+    // Step 1: Select distinct ordered book IDs + total count
+    const whereClause = bookWhere.length ? { [Sequelize.Op.and]: bookWhere } : {}
+    const [selection, count] = await Promise.all([
+      Database.bookModel.findAll({
+        attributes: ['id'],
+        where: whereClause,
+        replacements,
+        include: step1Includes,
+        order,
+        limit,
+        subQuery: false
+      }),
+      Database.bookModel.count({
+        where: whereClause,
+        replacements,
+        include: step1Includes,
+        distinct: true,
+        col: 'id'
+      })
+    ])
+
+    const selectedIds = selection.map((b) => b.id).filter(Boolean)
+    if (!selectedIds.length) {
+      return { libraryItems: [], count: 0 }
+    }
+
+    // Step 2: Hydrate selected IDs
+    const libraryItemIncludes = []
+    if (include?.includes('rssfeed')) {
+      libraryItemIncludes.push({ model: Database.feedModel })
+    }
+
+    const books = await Database.bookModel.findAll({
+      where: {
+        id: { [Sequelize.Op.in]: selectedIds }
+      },
+      include: [
+        {
+          model: Database.libraryItemModel,
+          where: { libraryId },
+          include: libraryItemIncludes
+        },
+        {
+          model: Database.bookAuthorModel,
+          attributes: ['authorId'],
+          include: { model: Database.authorModel },
+          separate: true
+        },
+        {
+          model: Database.bookSeriesModel,
+          attributes: ['seriesId', 'sequence'],
+          include: { model: Database.seriesModel },
+          separate: true
+        }
+      ],
+      subQuery: false
+    })
+
+    const booksById = new Map(books.map((b) => [b.id, b]))
+    const orderedBooks = selectedIds.map((id) => booksById.get(id)).filter(Boolean)
+
+    const libraryItems = orderedBooks.map((bookExpanded) => {
+      const libraryItem = bookExpanded.libraryItem
+      const book = bookExpanded
+      delete book.libraryItem
+
+      book.series =
+        book.bookSeries?.map((bs) => {
+          const series = bs.series
+          delete bs.series
+          series.bookSeries = bs
+          return series
+        }) || []
+      delete book.bookSeries
+
+      book.authors = book.bookAuthors?.map((ba) => ba.author) || []
+      delete book.bookAuthors
+
+      libraryItem.media = book
+      if (libraryItem.feeds?.length) {
+        libraryItem.rssFeed = libraryItem.feeds[0]
+      }
+      return libraryItem
+    })
+
+    return { libraryItems, count }
   }
 }

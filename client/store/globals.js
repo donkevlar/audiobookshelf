@@ -27,6 +27,8 @@ export const state = () => ({
   isCasting: false, // Actively casting
   isChromecastInitialized: false, // Script loadeds
   showBatchQuickMatchModal: false,
+  showHomeCustomizerModal: false,
+  homeCustomizerLibraryId: null,
   dateFormats: [
     {
       text: 'MM/DD/YYYY',
@@ -203,6 +205,16 @@ export const mutations = {
   },
   setShowBatchQuickMatchModal(state, val) {
     state.showBatchQuickMatchModal = val
+  },
+  setShowHomeCustomizerModal(state, val) {
+    state.showHomeCustomizerModal = val
+    if (!val) {
+      state.homeCustomizerLibraryId = null
+    }
+  },
+  openHomeCustomizerModal(state, libraryId) {
+    state.homeCustomizerLibraryId = libraryId || null
+    state.showHomeCustomizerModal = true
   },
   resetSelectedMediaItems(state) {
     state.selectedMediaItems = []

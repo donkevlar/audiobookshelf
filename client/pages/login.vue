@@ -2,8 +2,9 @@
   <div id="page-wrapper" class="w-full h-screen overflow-y-auto">
     <div class="absolute z-0 top-0 left-0 px-6 py-3">
       <div class="flex items-center">
-        <img src="~static/icon.svg" alt="Audiobookshelf Logo" class="w-10 min-w-10 h-10" />
-        <h1 class="text-xl ml-4 hidden lg:block hover:underline">audiobookshelf</h1>
+        <img v-if="customLogoSrc && !logoFailed" :src="customLogoSrc" :alt="brandingTitle" class="w-10 min-w-10 h-10 object-contain" @error="logoFailed = true" />
+        <img v-else src="~static/icon.svg" alt="Audiobookshelf Logo" class="w-10 min-w-10 h-10" />
+        <h1 class="text-xl ml-4 hidden lg:block hover:underline">{{ brandingTitle }}</h1>
       </div>
     </div>
 
@@ -32,7 +33,8 @@
       </div>
       <div v-else-if="isInit" class="w-full max-w-md px-8 pb-8 pt-4 lg:-mt-40">
         <div class="bg-bg rounded-md shadow-lg border border-white/5 p-4">
-          <p class="text-2xl font-semibold text-center text-white mb-4">{{ $strings.HeaderLogin }}</p>
+          <p class="text-2xl font-semibold text-center text-white" :class="brandingSubtitle ? 'mb-1' : 'mb-4'">{{ $strings.HeaderLogin }}</p>
+          <p v-if="brandingSubtitle" class="text-sm text-center text-gray-300 mb-3">{{ brandingSubtitle }}</p>
 
           <div class="w-full h-px bg-white/10 my-4" />
 
@@ -74,10 +76,13 @@
 </template>
 
 <script>
+import { resolveBrandingLogoUrl } from '@/plugins/branding'
+
 export default {
   layout: 'blank',
   data() {
     return {
+      logoFailed: false,
       error: null,
       criticalError: null,
       processing: false,
@@ -101,6 +106,9 @@ export default {
     }
   },
   watch: {
+    customLogoSrc() {
+      this.logoFailed = false
+    },
     user(newVal) {
       if (newVal) {
         if (!this.$store.state.libraries.currentLibraryId) {
@@ -128,6 +136,19 @@ export default {
     }
   },
   computed: {
+    branding() {
+      return this.$store.getters.getBranding
+    },
+    brandingTitle() {
+      const title = this.branding?.title
+      return !title || title === 'Audiobookshelf' ? 'audiobookshelf' : title
+    },
+    brandingSubtitle() {
+      return this.branding?.subtitle || null
+    },
+    customLogoSrc() {
+      return resolveBrandingLogoUrl(this.branding?.logoUrl, this.$store.state.routerBasePath)
+    },
     user() {
       return this.$store.state.user.user
     },
@@ -266,6 +287,9 @@ export default {
           this.isInit = data.isInit
           this.showInitScreen = !data.isInit
           this.$setServerLanguageCode(data.language)
+          if (data.branding) {
+            this.$store.commit('setBranding', data.branding)
+          }
           if (this.showInitScreen) {
             this.ConfigPath = data.ConfigPath || ''
             this.MetadataPath = data.MetadataPath || ''

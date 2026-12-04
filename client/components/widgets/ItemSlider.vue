@@ -82,6 +82,11 @@ export default {
           component: 'cards-lazy-book-card',
           itemPropName: 'book-mount',
           itemIdFunc: (item) => item.id
+        },
+        collections: {
+          component: 'cards-lazy-collection-card',
+          itemPropName: 'collection-mount',
+          itemIdFunc: (item) => item.id
         }
       }
     }
@@ -114,6 +119,8 @@ export default {
           return this.editEpisode
         case 'authors':
           return this.editAuthor
+        case 'collections':
+          return this.editCollection
         default:
           return this.editItem
       }
@@ -131,6 +138,9 @@ export default {
     },
     editAuthor(author) {
       this.$store.commit('globals/showEditAuthorModal', author)
+    },
+    editCollection(collection) {
+      this.$store.commit('globals/setEditCollection', collection)
     },
     editItem(libraryItem, tab = 'details') {
       var itemIds = this.items.map((e) => e.id)

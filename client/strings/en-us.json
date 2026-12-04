@@ -1201,5 +1201,7 @@
   "ToastEpub3UnlinkSuccess": "EPUB3 file unlinked from book",
   "ToastEpub3UnlinkFailed": "Failed to unlink EPUB3 file",
   "ToastEpub3SyncUpdateSuccess": "EPUB3 sync settings saved",
-  "ToastEpub3SyncUpdateFailed": "Failed to save EPUB3 sync settings"
+  "ToastEpub3SyncUpdateFailed": "Failed to save EPUB3 sync settings",
+  "HeaderBranding": "Branding",
+  "HeaderCustomizeHome": "Customize Home"
 }

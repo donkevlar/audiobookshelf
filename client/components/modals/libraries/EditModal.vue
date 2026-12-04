@@ -134,7 +134,8 @@ export default {
           markAsFinishedPercentComplete: null,
           markAsFinishedTimeRemaining: 10,
           epub3Folders: [],
-          epub3AutoMatchExistingBooks: true
+          epub3AutoMatchExistingBooks: true,
+          homeShelves: null
         }
       }
     },
@@ -153,7 +154,7 @@ export default {
           } else if (key === 'settings') {
             for (const settingKey in library.settings) {
               const val = library.settings[settingKey]
-              this.libraryCopy.settings[settingKey] = Array.isArray(val) ? val.map((item) => (typeof item === 'object' && item !== null ? { ...item } : item)) : val
+              this.libraryCopy.settings[settingKey] = val && typeof val === 'object' ? JSON.parse(JSON.stringify(val)) : val
             }
           } else {
             this.libraryCopy[key] = library[key]
@@ -207,7 +208,7 @@ export default {
             const changed = Array.isArray(newVal) || Array.isArray(oldVal) ? JSON.stringify(newVal) !== JSON.stringify(oldVal) : newVal !== oldVal
             if (changed) {
               if (!updatePayload.settings) updatePayload.settings = {}
-              updatePayload.settings[settingsKey] = Array.isArray(newVal) ? newVal.map((item) => (typeof item === 'object' && item !== null ? { ...item } : item)) : newVal
+              updatePayload.settings[settingsKey] = newVal && typeof newVal === 'object' ? JSON.parse(JSON.stringify(newVal)) : newVal
             }
           }
         } else if (key !== 'mediaType' && this.libraryCopy[key] !== this.library[key]) {

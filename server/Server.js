@@ -383,7 +383,8 @@ class Server {
         isInit: Database.hasRootUser,
         language: Database.serverSettings.language,
         authMethods: Database.serverSettings.authActiveAuthMethods,
-        authFormData: Database.serverSettings.authFormData
+        authFormData: Database.serverSettings.authFormData,
+        branding: Database.serverSettings.branding
       }
       if (!payload.isInit) {
         payload.ConfigPath = global.ConfigPath

@@ -3,6 +3,12 @@ import Path from 'path'
 import vClickOutside from 'v-click-outside'
 import { formatDistance, format, addDays, isDate, setDefaultOptions } from 'date-fns'
 import * as locale from 'date-fns/locale'
+import { applyBranding, loadCachedBranding } from './branding'
+
+const cachedBranding = loadCachedBranding()
+if (cachedBranding) {
+  applyBranding(cachedBranding, '', { persist: false, updateFavicon: false })
+}
 
 Vue.directive('click-outside', vClickOutside.directive)
 

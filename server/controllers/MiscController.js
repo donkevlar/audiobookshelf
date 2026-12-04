@@ -203,6 +203,11 @@ class MiscController {
       return res.status(400).send('allowedOrigins must be an array')
     }
 
+    const brandingError = ServerSettings.validateBrandingUpdate(filteredUpdate)
+    if (brandingError) {
+      return res.status(400).send(brandingError)
+    }
+
     const madeUpdates = Database.serverSettings.update(filteredUpdate)
     if (madeUpdates) {
       await Database.updateServerSettings()
@@ -211,6 +216,8 @@ class MiscController {
       if (filteredUpdate.backupSchedule !== undefined) {
         this.backupManager.updateCronSchedule()
       }
+
+      SocketAuthority.emitter('server_settings_updated', Database.serverSettings.toJSONForBrowser())
     }
     return res.json({
       serverSettings: Database.serverSettings.toJSONForBrowser()

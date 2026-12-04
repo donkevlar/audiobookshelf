@@ -111,6 +111,148 @@ class Collection extends Model {
   }
 
   /**
+   * Fetch a single Collection's books formatted as minified LibraryItems for a Home shelf.
+   * Respects per-user explicit content and tag permissions.
+   *
+   * @param {string} collectionId
+   * @param {string} libraryId
+   * @param {import('./User')|null} user
+   * @param {string[]} [include]
+   * @param {number} [limit=20]
+   * @returns {Promise<{ collectionName: string|null, libraryItems: object[], count: number }>}
+   */
+  static async getHomeShelfForCollection(collectionId, libraryId, user, include = [], limit = 20) {
+    const collection = await this.findOne({
+      where: {
+        id: collectionId,
+        libraryId
+      },
+      include: [
+        {
+          model: this.sequelize.models.book,
+          include: [
+            {
+              model: this.sequelize.models.libraryItem,
+              include: include?.includes('rssfeed') ? [{ model: this.sequelize.models.feed }] : []
+            },
+            {
+              model: this.sequelize.models.author,
+              through: { attributes: [] }
+            },
+            {
+              model: this.sequelize.models.series,
+              through: { attributes: ['sequence'] }
+            }
+          ]
+        }
+      ],
+      order: [[this.sequelize.models.book, this.sequelize.models.collectionBook, 'order', 'ASC']]
+    })
+
+    if (!collection) {
+      return { collectionName: null, libraryItems: [], count: 0 }
+    }
+
+    const filteredBooks = (collection.books || []).filter((b) => {
+      if (!b.libraryItem) return false
+      if (user) {
+        if (!user.checkCanAccessLibraryItemWithTags(b.tags)) return false
+        if (b.explicit === true && !user.canAccessExplicitContent) return false
+      }
+      return true
+    })
+
+    const count = filteredBooks.length
+    const sliced = filteredBooks.slice(0, limit)
+    const libraryItems = sliced.map((book) => {
+      const libraryItem = book.libraryItem
+      delete book.libraryItem
+      libraryItem.media = book
+      const oldLibraryItem = libraryItem.toOldJSONMinified()
+      if (libraryItem.feeds?.length) {
+        oldLibraryItem.rssFeed = libraryItem.feeds[0].toOldJSONMinified()
+      }
+      return oldLibraryItem
+    })
+
+    return {
+      collectionName: collection.name,
+      libraryItems,
+      count
+    }
+  }
+
+  /**
+   * Fetch all accessible Collections in a library with minified books for a Home "Collections" shelf.
+   *
+   * @param {string} libraryId
+   * @param {import('./User')|null} user
+   * @param {string[]} [include]
+   * @param {number} [limit=12]
+   * @returns {Promise<{ collections: object[], count: number }>}
+   */
+  static async getHomeShelfAllCollections(libraryId, user, include = [], limit = 12) {
+    const collectionIncludes = []
+    if (include?.includes('rssfeed')) {
+      collectionIncludes.push({ model: this.sequelize.models.feed })
+    }
+
+    const collections = await this.findAll({
+      where: { libraryId },
+      include: [
+        {
+          model: this.sequelize.models.book,
+          include: [
+            { model: this.sequelize.models.libraryItem },
+            { model: this.sequelize.models.author, through: { attributes: [] } },
+            { model: this.sequelize.models.series, through: { attributes: ['sequence'] } }
+          ]
+        },
+        ...collectionIncludes
+      ],
+      order: [
+        ['name', 'ASC'],
+        [this.sequelize.models.book, this.sequelize.models.collectionBook, 'order', 'ASC']
+      ]
+    })
+
+    const accessible = collections
+      .map((c) => {
+        const originalLen = c.books?.length || 0
+        const books = (c.books || []).filter((b) => {
+          if (!b.libraryItem) return false
+          if (user) {
+            if (!user.checkCanAccessLibraryItemWithTags(b.tags)) return false
+            if (b.explicit === true && !user.canAccessExplicitContent) return false
+          }
+          return true
+        })
+
+        if (!books.length && originalLen > 0) {
+          return null
+        }
+
+        const json = c.toOldJSON()
+        json.books = books.map((book) => {
+          const libraryItem = book.libraryItem
+          delete book.libraryItem
+          libraryItem.media = book
+          return libraryItem.toOldJSONMinified()
+        })
+        if (c.feeds?.length) {
+          json.rssFeed = c.feeds[0].toOldJSON()
+        }
+        return json
+      })
+      .filter(Boolean)
+
+    return {
+      collections: accessible.slice(0, limit),
+      count: accessible.length
+    }
+  }
+
+  /**
    *
    * @param {string} collectionId
    * @returns {Promise<Collection>}
