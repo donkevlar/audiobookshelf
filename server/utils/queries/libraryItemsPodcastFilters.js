@@ -689,6 +689,52 @@ module.exports = {
       podcastWhere.push(Sequelize.literal(`(podcast.explicit = 0 OR podcast.explicit IS NULL)`))
     }
 
+    // Operator-based Filter Rules
+    if (Array.isArray(filter.rules) && filter.rules.length) {
+      const escapeLike = (s) => String(s).replace(/[\\%_]/g, '\\$&')
+      const rulePredicates = []
+
+      filter.rules.forEach((rule, idx) => {
+        if (!rule || typeof rule.value !== 'string' || !rule.value.trim()) return
+        const field = rule.field
+        const op = rule.operator
+        const rawLower = rule.value.trim().toLowerCase()
+        const paramKey = `ruleVal${idx}`
+        const isLike = op === 'contains' || op === 'not_contains'
+        const isNegated = op === 'not_contains' || op === 'not_equals'
+        replacements[paramKey] = isLike ? `%${escapeLike(rawLower)}%` : rawLower
+
+        const cmpExpr = (colExpr) => (isLike ? `LOWER(${colExpr}) LIKE :${paramKey} ESCAPE '\\'` : `LOWER(${colExpr}) = :${paramKey}`)
+
+        if (field === 'genre' || field === 'tag') {
+          const col = field === 'genre' ? 'podcast.genres' : 'podcast.tags'
+          const subq = `EXISTS (SELECT 1 FROM json_each(${col}) WHERE ${cmpExpr('CAST(json_each.value AS TEXT)')})`
+          if (isNegated) {
+            rulePredicates.push(Sequelize.literal(`(${col} IS NULL OR COALESCE(json_valid(${col}), 0) = 0 OR NOT ${subq})`))
+          } else {
+            rulePredicates.push(Sequelize.literal(`(COALESCE(json_valid(${col}), 0) = 1 AND ${subq})`))
+          }
+        } else if (field === 'author' || field === 'title' || field === 'language') {
+          const col = field === 'author' ? 'podcast.author' : field === 'title' ? 'podcast.title' : 'podcast.language'
+          if (isLike) {
+            rulePredicates.push(Sequelize.literal(`LOWER(COALESCE(${col}, '')) ${isNegated ? 'NOT LIKE' : 'LIKE'} :${paramKey} ESCAPE '\\'`))
+          } else {
+            rulePredicates.push(Sequelize.literal(`LOWER(COALESCE(${col}, '')) ${isNegated ? '!=' : '='} :${paramKey}`))
+          }
+        }
+      })
+
+      if (rulePredicates.length === 1) {
+        podcastWhere.push(rulePredicates[0])
+      } else if (rulePredicates.length > 1) {
+        if (filter.rulesMatch === 'any') {
+          podcastWhere.push({ [Sequelize.Op.or]: rulePredicates })
+        } else {
+          podcastWhere.push({ [Sequelize.Op.and]: rulePredicates })
+        }
+      }
+    }
+
     let order = [[Sequelize.literal(`libraryItem.createdAt ${dir}`)]]
     if (sortBy === 'title') {
       const titleCol = global.ServerSettings?.sortingIgnorePrefix ? 'libraryItem.titleIgnorePrefix' : 'libraryItem.title'

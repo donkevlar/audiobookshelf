@@ -176,6 +176,87 @@
             </div>
           </div>
 
+          <!-- Operator-Based Filter Rules -->
+          <div class="space-y-2.5 pt-2 border-t border-white/10">
+            <div class="bg-primary/30 border border-white/10 rounded-lg p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div>
+                  <span class="text-xs font-semibold text-gray-200">Filter Rules ({{ (editForm.filter.rules || []).length }})</span>
+                  <p class="text-[11px] text-gray-400">Match partial or exact text (e.g. Genre contains "adventure" AND Genre contains "fantasy").</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <select v-model="editForm.filter.rulesMatch" class="h-7 px-2 rounded bg-primary border border-gray-600 text-[11px] text-gray-200">
+                    <option value="all">Match ALL (AND)</option>
+                    <option value="any">Match ANY (OR)</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="h-7 px-2.5 rounded bg-bg hover:bg-white/10 border border-white/15 text-xs text-white flex items-center gap-1 cursor-pointer"
+                    @click="addFilterRule"
+                  >
+                    <span class="material-symbols text-sm">add</span>
+                    Add Rule
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="editForm.filter.rules && editForm.filter.rules.length" class="space-y-2">
+                <div v-for="(rule, rIdx) in editForm.filter.rules" :key="`rule-${rIdx}`" class="space-y-1.5">
+                  <div v-if="rIdx > 0" class="flex items-center gap-2 pl-2">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">
+                      {{ editForm.filter.rulesMatch === 'any' ? 'OR' : 'AND' }}
+                    </span>
+                  </div>
+                  <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <select v-model="rule.field" class="h-8 px-2 rounded bg-primary border border-gray-600 text-xs text-white w-28 shrink-0">
+                      <option v-for="f in ruleFieldOptions" :key="f.value" :value="f.value">{{ f.text }}</option>
+                    </select>
+                    <select v-model="rule.operator" class="h-8 px-2 rounded bg-primary border border-gray-600 text-xs text-white w-36 shrink-0">
+                      <option value="contains">contains</option>
+                      <option value="not_contains">does not contain</option>
+                      <option value="equals">is (exact)</option>
+                      <option value="not_equals">is not</option>
+                    </select>
+                    <input
+                      v-model="rule.value"
+                      type="text"
+                      :list="ruleDatalistId(rule.field)"
+                      placeholder="Value (e.g. adventure)"
+                      maxlength="120"
+                      class="h-8 px-2.5 rounded bg-primary border border-gray-600 text-xs text-white flex-1 min-w-[140px] focus:outline-hidden focus:border-gray-400"
+                    />
+                    <button
+                      type="button"
+                      class="p-1 rounded hover:bg-error/20 text-gray-400 hover:text-error cursor-pointer shrink-0"
+                      title="Remove rule"
+                      @click="removeFilterRule(rIdx)"
+                    >
+                      <span class="material-symbols text-base">close</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p v-else class="text-[11px] text-gray-400">No text/operator rules added. Click "Add Rule" to filter with contains / does not contain / is / is not.</p>
+
+              <!-- Autocomplete datalists for rule values -->
+              <datalist id="home-rule-genres">
+                <option v-for="g in filterData.genres" :key="`dl-g-${g}`" :value="g" />
+              </datalist>
+              <datalist id="home-rule-tags">
+                <option v-for="t in filterData.tags" :key="`dl-t-${t}`" :value="t" />
+              </datalist>
+              <datalist id="home-rule-authors">
+                <option v-for="a in filterData.authors" :key="`dl-a-${a.id}`" :value="a.name" />
+              </datalist>
+              <datalist id="home-rule-narrators">
+                <option v-for="n in filterData.narrators" :key="`dl-n-${n}`" :value="n" />
+              </datalist>
+              <datalist id="home-rule-series">
+                <option v-for="s in filterData.series" :key="`dl-s-${s.id}`" :value="s.name" />
+              </datalist>
+            </div>
+          </div>
+
           <!-- Multi-Value Pickers (Genres, Tags, Authors, Narrators, Series) -->
           <div class="space-y-3 pt-2 border-t border-white/10">
             <!-- Genres -->
@@ -500,6 +581,27 @@ export default {
         { value: 'random', text: 'Random' }
       ]
     },
+    ruleFieldOptions() {
+      if (this.isBookLibrary) {
+        return [
+          { value: 'genre', text: 'Genre' },
+          { value: 'tag', text: 'Tag' },
+          { value: 'author', text: 'Author' },
+          { value: 'narrator', text: 'Narrator' },
+          { value: 'series', text: 'Series' },
+          { value: 'title', text: 'Title' },
+          { value: 'publisher', text: 'Publisher' },
+          { value: 'language', text: 'Language' }
+        ]
+      }
+      return [
+        { value: 'genre', text: 'Genre' },
+        { value: 'tag', text: 'Tag' },
+        { value: 'author', text: 'Author' },
+        { value: 'title', text: 'Title' },
+        { value: 'language', text: 'Language' }
+      ]
+    },
     availableGenres() {
       const selected = new Set(this.editForm?.filter?.genres || [])
       return (this.filterData.genres || []).filter((g) => !selected.has(g))
@@ -613,6 +715,12 @@ export default {
       const parts = []
       if (shelf.kind === 'filter') {
         const f = shelf.filter || {}
+        if (f.rules?.length) {
+          const opMap = { contains: 'contains', not_contains: 'does not contain', equals: 'is', not_equals: 'is not' }
+          const joiner = f.rulesMatch === 'any' ? ' OR ' : ' AND '
+          const ruleText = f.rules.map((r) => `${r.field} ${opMap[r.operator] || r.operator} "${r.value}"`).join(joiner)
+          parts.push(ruleText)
+        }
         if (f.genres?.length) parts.push(`Genres: ${f.genres.join(', ')}`)
         if (f.tags?.length) parts.push(`Tags: ${f.tags.join(', ')}`)
         if (f.authors?.length) parts.push(`Authors: ${f.authors.map((id) => this.authorNameById(id)).join(', ')}`)
@@ -662,7 +770,9 @@ export default {
           progress: null,
           hasEbook: null,
           hasEpub3: null,
-          explicit: null
+          explicit: null,
+          rulesMatch: 'all',
+          rules: []
         }
       }
       this.viewMode = 'edit-filter'
@@ -699,6 +809,8 @@ export default {
           hasEbook: null,
           hasEpub3: null,
           explicit: null,
+          rulesMatch: 'all',
+          rules: [],
           ...(copy.filter || {})
         }
         this.editForm = copy
@@ -726,6 +838,30 @@ export default {
     removeFilterToken(field, val) {
       this.editForm.filter[field] = this.editForm.filter[field].filter((v) => v !== val)
     },
+    ruleDatalistId(field) {
+      if (field === 'genre') return 'home-rule-genres'
+      if (field === 'tag') return 'home-rule-tags'
+      if (field === 'author') return 'home-rule-authors'
+      if (field === 'narrator') return 'home-rule-narrators'
+      if (field === 'series') return 'home-rule-series'
+      return null
+    },
+    addFilterRule() {
+      if (!Array.isArray(this.editForm.filter.rules)) {
+        this.$set(this.editForm.filter, 'rules', [])
+      }
+      if (this.editForm.filter.rules.length >= 20) return
+      this.editForm.filter.rules.push({
+        field: 'genre',
+        operator: 'contains',
+        value: ''
+      })
+    },
+    removeFilterRule(idx) {
+      if (Array.isArray(this.editForm.filter.rules)) {
+        this.editForm.filter.rules.splice(idx, 1)
+      }
+    },
     cancelEdit() {
       this.viewMode = 'list'
       this.editingIndex = -1
@@ -740,6 +876,15 @@ export default {
       if (item.kind === 'filter') {
         if (!item.label) return
         item.limit = item.limit || 12
+        if (Array.isArray(item.filter?.rules)) {
+          item.filter.rules = item.filter.rules
+            .map((r) => ({
+              field: r.field,
+              operator: r.operator,
+              value: typeof r.value === 'string' ? r.value.trim() : ''
+            }))
+            .filter((r) => !!r.value)
+        }
       } else if (item.kind === 'collection') {
         if (!item.collectionId) return
         item.limit = item.limit || 20

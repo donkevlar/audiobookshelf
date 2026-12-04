@@ -24,10 +24,15 @@ const BOOK_SORT_FIELDS = new Set(['addedAt', 'title', 'author', 'publishedYear',
 const PODCAST_SORT_FIELDS = new Set(['addedAt', 'title', 'author', 'numEpisodes', 'random'])
 const VALID_PROGRESS_FILTERS = new Set(['not-started', 'in-progress', 'finished', 'not-finished'])
 const VALID_MATCH_MODES = new Set(['any', 'all'])
+const BOOK_RULE_FIELDS = new Set(['genre', 'tag', 'author', 'narrator', 'series', 'title', 'publisher', 'language'])
+const PODCAST_RULE_FIELDS = new Set(['genre', 'tag', 'author', 'title', 'language'])
+const VALID_RULE_OPERATORS = new Set(['contains', 'not_contains', 'equals', 'not_equals'])
 
 const MAX_HOME_SHELVES = 30
 const MAX_LABEL_LEN = 80
 const MAX_FILTER_ARRAY_LEN = 50
+const MAX_FILTER_RULES = 20
+const MAX_RULE_VALUE_LEN = 120
 
 function normalizeStringArray(val) {
   if (!Array.isArray(val)) return []
@@ -43,6 +48,22 @@ function normalizeNullableBool(val) {
   if (val === true) return true
   if (val === false) return false
   return null
+}
+
+function normalizeRules(rawRules, isPodcast) {
+  if (!Array.isArray(rawRules)) return []
+  const allowedFields = isPodcast ? PODCAST_RULE_FIELDS : BOOK_RULE_FIELDS
+  const normalized = []
+  for (const r of rawRules) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue
+    const field = typeof r.field === 'string' ? r.field.trim() : ''
+    const operator = typeof r.operator === 'string' ? r.operator.trim() : ''
+    const value = typeof r.value === 'string' ? r.value.trim().slice(0, MAX_RULE_VALUE_LEN) : ''
+    if (!allowedFields.has(field) || !VALID_RULE_OPERATORS.has(operator) || !value) continue
+    normalized.push({ field, operator, value })
+    if (normalized.length >= MAX_FILTER_RULES) break
+  }
+  return normalized
 }
 
 /**
@@ -133,7 +154,9 @@ function normalizeAndValidateHomeShelves(rawHomeShelves, mediaType) {
         genresMatch: VALID_MATCH_MODES.has(rawFilter.genresMatch) ? rawFilter.genresMatch : 'any',
         tags: normalizeStringArray(rawFilter.tags),
         tagsMatch: VALID_MATCH_MODES.has(rawFilter.tagsMatch) ? rawFilter.tagsMatch : 'any',
-        explicit: normalizeNullableBool(rawFilter.explicit)
+        explicit: normalizeNullableBool(rawFilter.explicit),
+        rulesMatch: VALID_MATCH_MODES.has(rawFilter.rulesMatch) ? rawFilter.rulesMatch : 'all',
+        rules: normalizeRules(rawFilter.rules, isPodcast)
       }
 
       if (!isPodcast) {
@@ -189,5 +212,8 @@ module.exports = {
   BUILTIN_PODCAST_SHELVES,
   BOOK_BUILTIN_IDS,
   PODCAST_BUILTIN_IDS,
+  BOOK_RULE_FIELDS,
+  PODCAST_RULE_FIELDS,
+  VALID_RULE_OPERATORS,
   normalizeAndValidateHomeShelves
 }

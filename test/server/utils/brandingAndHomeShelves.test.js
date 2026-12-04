@@ -364,5 +364,57 @@ describe('Branding & Home Shelves Validation', () => {
       })
       expect(noEbook.libraryItems.map((li) => li.media.title)).to.deep.equal(['Audio Adventure'])
     })
+
+    it('evaluates operator-based filter rules (contains, not_contains, equals, not_equals) with AND and OR', async () => {
+      const folder = await Database.libraryFolderModel.findOne({ where: { libraryId } })
+      const b5 = await Database.bookModel.create({
+        title: 'Dragon Quest',
+        genres: ['Action & Adventure, Epic Fantasy'],
+        audioFiles: [{}],
+        tags: ['Favorite'],
+        narrators: [],
+        chapters: [],
+        ebookFile: null
+      })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b5.id, mediaType: 'book', title: 'Dragon Quest', libraryFiles: [], extraData: null })
+
+      const b6 = await Database.bookModel.create({
+        title: 'Dark Adventure',
+        genres: ['Adventure, Horror, Fantasy'],
+        audioFiles: [{}],
+        tags: [],
+        narrators: [],
+        chapters: [],
+        ebookFile: null
+      })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b6.id, mediaType: 'book', title: 'Dark Adventure', libraryFiles: [], extraData: null })
+
+      // Genre contains "adventure" AND Genre contains "fantasy" AND Genre does not contain "horror"
+      const andResult = await libraryItemsBookFilters.getBooksForCustomShelf(libraryId, mockUser, {
+        limit: 12,
+        filter: {
+          rulesMatch: 'all',
+          rules: [
+            { field: 'genre', operator: 'contains', value: 'adventure' },
+            { field: 'genre', operator: 'contains', value: 'fantasy' },
+            { field: 'genre', operator: 'not_contains', value: 'horror' }
+          ]
+        }
+      })
+      expect(andResult.libraryItems.map((li) => li.media.title)).to.deep.equal(['Dragon Quest'])
+
+      // Title contains "dark" OR Tag equals "favorite"
+      const orResult = await libraryItemsBookFilters.getBooksForCustomShelf(libraryId, mockUser, {
+        limit: 12,
+        filter: {
+          rulesMatch: 'any',
+          rules: [
+            { field: 'title', operator: 'contains', value: 'dark' },
+            { field: 'tag', operator: 'equals', value: 'favorite' }
+          ]
+        }
+      })
+      expect(orResult.libraryItems.map((li) => li.media.title)).to.have.members(['Dragon Quest', 'Dark Adventure'])
+    })
   })
 })

@@ -1492,6 +1492,58 @@ module.exports = {
       bookWhere.push(Sequelize.literal(`(book.explicit = 0 OR book.explicit IS NULL)`))
     }
 
+    // Operator-based Filter Rules (contains / not_contains / equals / not_equals combined with AND/OR)
+    if (Array.isArray(filter.rules) && filter.rules.length) {
+      const escapeLike = (s) => String(s).replace(/[\\%_]/g, '\\$&')
+      const rulePredicates = []
+
+      filter.rules.forEach((rule, idx) => {
+        if (!rule || typeof rule.value !== 'string' || !rule.value.trim()) return
+        const field = rule.field
+        const op = rule.operator
+        const rawLower = rule.value.trim().toLowerCase()
+        const paramKey = `ruleVal${idx}`
+        const isLike = op === 'contains' || op === 'not_contains'
+        const isNegated = op === 'not_contains' || op === 'not_equals'
+        replacements[paramKey] = isLike ? `%${escapeLike(rawLower)}%` : rawLower
+
+        const cmpExpr = (colExpr) => (isLike ? `LOWER(${colExpr}) LIKE :${paramKey} ESCAPE '\\'` : `LOWER(${colExpr}) = :${paramKey}`)
+
+        if (field === 'genre' || field === 'tag' || field === 'narrator') {
+          const col = field === 'genre' ? 'book.genres' : field === 'tag' ? 'book.tags' : 'book.narrators'
+          const subq = `EXISTS (SELECT 1 FROM json_each(${col}) WHERE ${cmpExpr('CAST(json_each.value AS TEXT)')})`
+          if (isNegated) {
+            rulePredicates.push(Sequelize.literal(`(${col} IS NULL OR COALESCE(json_valid(${col}), 0) = 0 OR NOT ${subq})`))
+          } else {
+            rulePredicates.push(Sequelize.literal(`(COALESCE(json_valid(${col}), 0) = 1 AND ${subq})`))
+          }
+        } else if (field === 'author') {
+          const subq = `EXISTS (SELECT 1 FROM bookAuthors ba JOIN authors a ON a.id = ba.authorId WHERE ba.bookId = book.id AND ${cmpExpr("COALESCE(a.name, '')")})`
+          rulePredicates.push(Sequelize.literal(isNegated ? `NOT ${subq}` : subq))
+        } else if (field === 'series') {
+          const subq = `EXISTS (SELECT 1 FROM bookSeries bs JOIN series s ON s.id = bs.seriesId WHERE bs.bookId = book.id AND ${cmpExpr("COALESCE(s.name, '')")})`
+          rulePredicates.push(Sequelize.literal(isNegated ? `NOT ${subq}` : subq))
+        } else if (field === 'title' || field === 'publisher' || field === 'language') {
+          const col = field === 'title' ? 'book.title' : field === 'publisher' ? 'book.publisher' : 'book.language'
+          if (isLike) {
+            rulePredicates.push(Sequelize.literal(`LOWER(COALESCE(${col}, '')) ${isNegated ? 'NOT LIKE' : 'LIKE'} :${paramKey} ESCAPE '\\'`))
+          } else {
+            rulePredicates.push(Sequelize.literal(`LOWER(COALESCE(${col}, '')) ${isNegated ? '!=' : '='} :${paramKey}`))
+          }
+        }
+      })
+
+      if (rulePredicates.length === 1) {
+        bookWhere.push(rulePredicates[0])
+      } else if (rulePredicates.length > 1) {
+        if (filter.rulesMatch === 'any') {
+          bookWhere.push({ [Sequelize.Op.or]: rulePredicates })
+        } else {
+          bookWhere.push({ [Sequelize.Op.and]: rulePredicates })
+        }
+      }
+    }
+
     // Order
     let order = [[Sequelize.literal(`libraryItem.createdAt ${dir}`)]]
     if (sortBy === 'title') {

@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.5',
+    version: '2.38.0+epub3.5',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-03T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Filter Rule Operators in Customize Home:** Build dynamic rows using \`contains\`, \`does not contain\`, \`is\`, and \`is not\` rules combined with \`AND\` / \`OR\` across Genre, Tag, Author, Narrator, Series, Title, Publisher, and Language (e.g. \`Genre contains "adventure" AND Genre contains "fantasy"\`).`
+  },
+  {
     name: 'v2.38.0+epub3.4',
     version: '2.38.0+epub3.4',
     isFork: true,

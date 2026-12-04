@@ -23,6 +23,18 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.5] — 2026-12-03
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest` / `donkevlar/audiobookshelf:2.38.0-epub3.5`
+
+### Added
+- **Operator-Based Filter Rules in Library Home Customizer**:
+  - Added multi-rule filtering with `contains`, `does not contain`, `is (exact)`, and `is not` operators combined with **Match ALL (`AND`)** or **Match ANY (`OR`)** across **Genre**, **Tag**, **Author**, **Narrator**, **Series**, **Title**, **Publisher**, and **Language** (with autocomplete suggestions from library metadata).
+  - Enables compound rules like `Genre contains "adventure" AND Genre contains "fantasy" AND Genre does not contain "horror"` even when genres contain comma-separated compound strings.
+
+---
+
 ## [v2.38.0+epub3.4] — 2026-12-03
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
