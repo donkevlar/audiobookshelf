@@ -1,5 +1,5 @@
 <template>
-  <modals-modal v-model="show" name="home-customizer" :width="840" :height="'unset'" :processing="saving">
+  <modals-modal v-model="show" name="home-customizer" :width="840" :height="'unset'" :z-index="70" :processing="saving">
     <template #outer>
       <div class="absolute top-0 left-0 p-5 w-2/3 overflow-hidden pointer-events-none">
         <p class="text-2xl sm:text-3xl text-white truncate">
@@ -465,7 +465,8 @@ export default {
       return this.$store.state.globals.homeCustomizerLibraryId || this.$store.state.libraries.currentLibraryId
     },
     library() {
-      return this.$store.getters['libraries/getLibrary'](this.libraryId)
+      const libs = this.$store.state.libraries.libraries || []
+      return libs.find((lib) => lib.id === this.libraryId) || null
     },
     libraryName() {
       return this.library?.name || 'Library'

@@ -101,7 +101,7 @@
           type="button"
           class="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-gray-200 hover:text-white bg-primary/60 hover:bg-primary border border-white/10 cursor-pointer transition-colors"
           title="Customize Library Home"
-          @click="openHomeCustomizer"
+          @click.stop="openHomeCustomizer"
         >
           <span class="material-symbols text-base">tune</span>
           <span class="hidden sm:inline">Customize Home</span>

@@ -16,6 +16,9 @@ export const state = () => ({
 })
 
 export const getters = {
+  getLibrary: (state) => (libraryId) => {
+    return state.libraries.find((lib) => lib.id === libraryId) || null
+  },
   getCurrentLibrary: (state) => {
     return state.libraries.find((lib) => lib.id === state.currentLibraryId)
   },

@@ -105,7 +105,7 @@
           <p class="text-sm font-semibold text-white">Library Home Layout</p>
           <p class="text-xs text-gray-400">Toggle built-in shelves (like Discover), reorder rows, or add dynamic filtered and collection rows.</p>
         </div>
-        <ui-btn color="bg-primary" small class="shrink-0" @click="$store.commit('globals/openHomeCustomizerModal', library.id)">
+        <ui-btn color="bg-primary" small class="shrink-0" @click.stop="$store.commit('globals/openHomeCustomizerModal', library.id)">
           Customize Home
         </ui-btn>
       </div>
