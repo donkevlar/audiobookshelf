@@ -43,7 +43,7 @@
             <button
               type="button"
               class="text-base font-semibold pb-0.5 border-b-2 cursor-pointer"
-              :class="drawerTab === 'toc' ? 'border-purple-400 opacity-100' : 'border-transparent opacity-60 hover:opacity-90'"
+              :class="drawerTab === 'toc' ? 'border-yellow-400 opacity-100' : 'border-transparent opacity-60 hover:opacity-90'"
               @click="drawerTab = 'toc'"
             >
               {{ $strings.HeaderTableOfContents }}
@@ -51,11 +51,11 @@
             <button
               type="button"
               class="text-base font-semibold pb-0.5 border-b-2 cursor-pointer flex items-center gap-1"
-              :class="drawerTab === 'highlights' ? 'border-purple-400 opacity-100' : 'border-transparent opacity-60 hover:opacity-90'"
+              :class="drawerTab === 'highlights' ? 'border-yellow-400 opacity-100' : 'border-transparent opacity-60 hover:opacity-90'"
               @click="drawerTab = 'highlights'"
             >
               <span>{{ $strings.LabelEpub3Highlights }}</span>
-              <span v-if="highlights.length" class="text-xs px-1.5 py-0.2 rounded-full bg-purple-500/30">{{ highlights.length }}</span>
+              <span v-if="highlights.length" class="text-xs px-1.5 py-0.2 rounded-full bg-white/15">{{ highlights.length }}</span>
             </button>
           </div>
         </div>
@@ -205,7 +205,7 @@ export default {
         spread: 'auto',
         textStroke: 0,
         readAlongHighlight: true,
-        readAlongHighlightColor: 'purple',
+        readAlongHighlightColor: 'yellow',
         readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
       }
     }
@@ -244,10 +244,10 @@ export default {
     },
     highlightColorItems() {
       return [
-        { text: 'Purple', value: 'purple' },
         { text: 'Yellow', value: 'yellow' },
         { text: 'Blue', value: 'blue' },
         { text: 'Green', value: 'green' },
+        { text: 'Orange', value: 'orange' },
         { text: 'Underline', value: 'underline' }
       ]
     },
@@ -385,9 +385,9 @@ export default {
     highlightSwatchColor(color) {
       const map = {
         yellow: '#facc15',
-        purple: '#a855f7',
         blue: '#38bdf8',
-        green: '#4ade80'
+        green: '#4ade80',
+        orange: '#fb923c'
       }
       return map[color] || '#facc15'
     },

@@ -66,7 +66,7 @@
           :key="`aud-ch-${idx}`"
           type="button"
           class="w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors"
-          :class="currentAudioChapterIndex === idx ? 'bg-purple-600/40 text-white font-semibold' : 'hover:bg-white/10 text-gray-200'"
+          :class="currentAudioChapterIndex === idx ? 'bg-white/15 text-yellow-300 font-semibold' : 'hover:bg-white/10 text-gray-200'"
           @click="jumpToAudioChapter(ch)"
         >
           <span class="truncate">{{ ch.title }}</span>
@@ -93,7 +93,7 @@
           :key="`spd-${speed}`"
           type="button"
           class="px-2.5 py-1 rounded text-xs font-mono border cursor-pointer"
-          :class="Math.abs(embeddedPlaybackRate - speed) < 0.001 ? 'bg-purple-600 border-purple-400 text-white font-semibold' : 'bg-white/5 border-white/15 hover:bg-white/15 text-gray-200'"
+          :class="Math.abs(embeddedPlaybackRate - speed) < 0.001 ? 'bg-info border-info text-white font-semibold' : 'bg-white/5 border-white/15 hover:bg-white/15 text-gray-200'"
           @click="setEmbeddedPlaybackRate(speed)"
         >
           {{ speed }}x
@@ -110,7 +110,7 @@
     <div
       v-if="hasReadAlongBar"
       ref="readAlongBar"
-      class="w-full px-3 sm:px-6 py-2 border-t border-white/15 bg-black/85 text-white backdrop-blur-xs flex flex-wrap items-center justify-between gap-2 z-20"
+      class="w-full px-3 sm:px-6 py-2 border-t border-white/15 bg-primary text-white flex flex-wrap items-center justify-between gap-2 z-20"
     >
       <!-- Left: Playback & Chapter/Sentence transport controls -->
       <div class="flex items-center gap-1 sm:gap-1.5">
@@ -135,7 +135,7 @@
 
         <button
           type="button"
-          class="w-9 h-9 rounded-full bg-purple-600 hover:bg-purple-500 flex items-center justify-center cursor-pointer mx-0.5"
+          class="w-9 h-9 rounded-full bg-success hover:bg-success/90 flex items-center justify-center cursor-pointer mx-0.5"
           :aria-label="isReadAlongPlaying ? 'Pause Read-Along' : 'Play Read-Along'"
           @click="onTransportClick($event, toggleReadAlongPlay)"
         >
@@ -174,7 +174,7 @@
               :max="embeddedTotalDuration || 1"
               step="0.1"
               :value="displayedEmbeddedTime"
-              class="w-full accent-purple-500 cursor-pointer relative z-10"
+              class="w-full accent-yellow-400 cursor-pointer relative z-10"
               aria-label="Read-along timeline"
               @mousedown="isScrubbing = true"
               @touchstart="isScrubbing = true"
@@ -198,7 +198,7 @@
         <div v-if="audioChapters.length" class="flex justify-center">
           <button
             type="button"
-            class="text-[11px] text-purple-200 hover:text-white flex items-center gap-1 max-w-full truncate cursor-pointer"
+            class="text-[11px] text-gray-200 hover:text-yellow-300 flex items-center gap-1 max-w-full truncate cursor-pointer"
             @click="onTransportClick($event, () => { showChapterPicker = !showChapterPicker })"
           >
             <span class="material-symbols text-xs">list</span>
@@ -212,22 +212,22 @@
         <button
           v-if="audioChapters.length"
           type="button"
-          class="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/40 text-purple-100 flex items-center gap-1 max-w-[220px] cursor-pointer"
+          class="px-2 py-0.5 rounded bg-bg hover:bg-white/10 border border-white/15 text-gray-100 flex items-center gap-1 max-w-[220px] cursor-pointer"
           @click="onTransportClick($event, () => { showChapterPicker = !showChapterPicker })"
         >
-          <span class="material-symbols text-sm">list</span>
+          <span class="material-symbols text-sm text-yellow-400">list</span>
           <span class="truncate">{{ currentAudioChapterTitle }}</span>
           <span class="material-symbols text-xs">{{ showChapterPicker ? 'expand_more' : 'expand_less' }}</span>
         </button>
-        <span v-else class="px-2 py-0.5 rounded bg-purple-600/30 border border-purple-400/40 text-purple-200 flex items-center gap-1">
-          <span class="material-symbols text-sm">headphones</span>
+        <span v-else class="px-2 py-0.5 rounded bg-bg border border-white/15 text-gray-200 flex items-center gap-1">
+          <span class="material-symbols text-sm text-yellow-400">headphones</span>
           Synced with Audiobook
         </span>
         <div class="flex items-center gap-1 bg-white/5 rounded px-2 py-0.5 border border-white/10">
           <span class="text-gray-300">Offset:</span>
-          <button type="button" aria-label="Decrease sync offset by 0.5 seconds" class="px-1 hover:text-purple-300 cursor-pointer font-mono" title="Shift highlight -0.5s" @click="onTransportClick($event, () => nudgeOffset(-0.5))">-0.5s</button>
+          <button type="button" aria-label="Decrease sync offset by 0.5 seconds" class="px-1 hover:text-yellow-300 cursor-pointer font-mono" title="Shift highlight -0.5s" @click="onTransportClick($event, () => nudgeOffset(-0.5))">-0.5s</button>
           <span class="font-mono text-white min-w-[44px] text-center">{{ formattedOffset }}</span>
-          <button type="button" aria-label="Increase sync offset by 0.5 seconds" class="px-1 hover:text-purple-300 cursor-pointer font-mono" title="Shift highlight +0.5s" @click="onTransportClick($event, () => nudgeOffset(0.5))">+0.5s</button>
+          <button type="button" aria-label="Increase sync offset by 0.5 seconds" class="px-1 hover:text-yellow-300 cursor-pointer font-mono" title="Shift highlight +0.5s" @click="onTransportClick($event, () => nudgeOffset(0.5))">+0.5s</button>
           <button
             v-if="offsetDirty && userCanUpdate"
             type="button"
@@ -248,7 +248,7 @@
           aria-label="Playback speed menu"
           :aria-expanded="String(showSpeedMenu)"
           class="px-2 py-1 rounded border font-mono cursor-pointer flex items-center gap-0.5"
-          :class="showSpeedMenu ? 'bg-purple-600/40 border-purple-400 text-white' : 'bg-white/10 border-white/15 hover:bg-white/20'"
+          :class="showSpeedMenu ? 'bg-info/40 border-info text-white' : 'bg-white/10 border-white/15 hover:bg-white/20'"
           title="Playback speed"
           @click="onTransportClick($event, toggleSpeedMenu)"
         >
@@ -260,7 +260,7 @@
           :aria-label="$strings.LabelEpub3HighlightSpoken"
           :aria-pressed="String(highlightSpokenEnabled)"
           class="px-2 py-1 rounded border flex items-center gap-1 cursor-pointer"
-          :class="highlightSpokenEnabled ? 'bg-yellow-500/30 border-yellow-400/60 text-yellow-100' : 'bg-white/5 border-white/15 text-gray-400'"
+          :class="highlightSpokenEnabled ? 'bg-yellow-400/20 border-yellow-400/60 text-yellow-200' : 'bg-white/5 border-white/15 text-gray-400'"
           :title="$strings.LabelEpub3HighlightSpoken"
           @click="onTransportClick($event, toggleHighlightSpoken)"
         >
@@ -273,7 +273,7 @@
           :aria-label="$strings.LabelEpub3AutoFollow"
           :aria-pressed="String(autoFollow)"
           class="px-2 py-1 rounded border flex items-center gap-1 cursor-pointer"
-          :class="autoFollow ? 'bg-purple-600/40 border-purple-400/60 text-white' : 'bg-white/5 border-white/15 text-gray-400'"
+          :class="autoFollow ? 'bg-info/30 border-info/60 text-white' : 'bg-white/5 border-white/15 text-gray-400'"
           :title="$strings.LabelEpub3AutoFollow"
           @click="onTransportClick($event, () => { autoFollow = !autoFollow })"
         >
@@ -316,9 +316,9 @@ const DEFAULT_SPEED_PRESETS = [1, 1.2, 1.25, 1.5]
 
 const USER_HIGHLIGHT_SWATCHES = [
   { id: 'yellow', label: 'Yellow', hex: '#facc15', fill: 'rgba(250, 204, 21, 0.38)' },
-  { id: 'purple', label: 'Purple', hex: '#a855f7', fill: 'rgba(168, 85, 247, 0.35)' },
   { id: 'blue', label: 'Blue', hex: '#38bdf8', fill: 'rgba(56, 189, 248, 0.35)' },
-  { id: 'green', label: 'Green', hex: '#4ade80', fill: 'rgba(74, 222, 128, 0.35)' }
+  { id: 'green', label: 'Green', hex: '#4ade80', fill: 'rgba(74, 222, 128, 0.35)' },
+  { id: 'orange', label: 'Orange', hex: '#fb923c', fill: 'rgba(251, 146, 60, 0.35)' }
 ]
 
 /**
@@ -357,7 +357,7 @@ export default {
         spread: 'auto',
         textStroke: 0,
         readAlongHighlight: true,
-        readAlongHighlightColor: 'purple',
+        readAlongHighlightColor: 'yellow',
         readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
       },
 
@@ -556,10 +556,10 @@ export default {
       if (!this.highlightSpokenEnabled) return null
       const theme = this.ereaderSettings.theme
       const isDark = theme === 'dark'
-      const color = this.ereaderSettings.readAlongHighlightColor || 'purple'
+      const color = this.ereaderSettings.readAlongHighlightColor || 'yellow'
 
       if (color === 'underline') {
-        const lineColor = isDark ? '#c084fc' : '#7e22ce'
+        const lineColor = isDark ? '#facc15' : '#ca8a04'
         return {
           'text-decoration': `underline solid ${lineColor} 2px!important`,
           'text-underline-offset': '3px!important'
@@ -567,13 +567,13 @@ export default {
       }
 
       const palette = {
-        purple: isDark ? 'rgba(168, 85, 247, 0.36)' : 'rgba(168, 85, 247, 0.28)',
-        yellow: isDark ? 'rgba(250, 204, 21, 0.32)' : 'rgba(250, 204, 21, 0.48)',
-        blue: isDark ? 'rgba(56, 189, 248, 0.32)' : 'rgba(56, 189, 248, 0.32)',
-        green: isDark ? 'rgba(74, 222, 128, 0.30)' : 'rgba(74, 222, 128, 0.36)'
+        yellow: isDark ? 'rgba(250, 204, 21, 0.30)' : 'rgba(250, 204, 21, 0.45)',
+        blue: isDark ? 'rgba(56, 189, 248, 0.30)' : 'rgba(56, 189, 248, 0.32)',
+        green: isDark ? 'rgba(74, 222, 128, 0.28)' : 'rgba(74, 222, 128, 0.35)',
+        orange: isDark ? 'rgba(251, 146, 60, 0.30)' : 'rgba(251, 146, 60, 0.36)'
       }
       return {
-        'background-color': `${palette[color] || palette.purple}!important`,
+        'background-color': `${palette[color] || palette.yellow}!important`,
         'border-radius': '3px'
       }
     },

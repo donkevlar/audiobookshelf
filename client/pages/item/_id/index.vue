@@ -91,8 +91,8 @@
               {{ isMissing ? $strings.LabelMissing : $strings.LabelIncomplete }}
             </ui-btn>
 
-            <ui-btn v-if="showReadAndListenButton" color="bg-purple-700" :padding-x="4" small class="flex items-center h-9 mr-2" @click="openReadAlong">
-              <span class="material-symbols text-2xl -ml-2 pr-2 text-white" aria-hidden="true">spatial_audio_off</span>
+            <ui-btn v-if="showReadAndListenButton" color="bg-primary" :padding-x="4" small class="flex items-center h-9 mr-2 border border-yellow-400/50" @click="openReadAlong">
+              <span class="material-symbols text-2xl -ml-2 pr-2 text-yellow-400" aria-hidden="true">spatial_audio_off</span>
               {{ $strings.ButtonReadAndListen }}
             </ui-btn>
 
@@ -128,10 +128,10 @@
           </div>
 
           <!-- Linked EPUB3 Read-Along info card -->
-          <div v-if="linkedEpub3File" class="px-4 py-2.5 mt-4 bg-primary/80 border border-purple-400/30 rounded-md text-sm text-gray-100 flex flex-wrap items-center justify-between gap-2">
+          <div v-if="linkedEpub3File" class="px-4 py-2.5 mt-4 bg-primary/80 border border-white/15 rounded-md text-sm text-gray-100 flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <span class="material-symbols text-lg text-purple-300">auto_stories</span>
+                <span class="material-symbols text-lg text-yellow-400">auto_stories</span>
                 <span class="font-semibold">{{ libraryItem.isEpub3Standalone ? 'Standalone EPUB3 Read-Along' : 'EPUB3 Read-Along Synced' }}</span>
                 <span v-if="linkedEpub3File.hasMediaOverlays" class="px-1.5 py-0.5 text-xs rounded bg-success/30 text-green-200">Media Overlays</span>
               </div>

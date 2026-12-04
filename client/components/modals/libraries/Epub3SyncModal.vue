@@ -38,7 +38,7 @@
                 <span v-else-if="file.isEpub3" class="px-2 py-0.5 text-xs rounded bg-info/30 text-blue-200 border border-info/50">
                   EPUB {{ file.epubVersion }}
                 </span>
-                <span v-if="file.hasEmbeddedAudio" class="px-2 py-0.5 text-xs rounded bg-purple-500/30 text-purple-200 border border-purple-400/40">
+                <span v-if="file.hasEmbeddedAudio" class="px-2 py-0.5 text-xs rounded bg-info/20 text-blue-200 border border-info/40">
                   Embedded Audio ({{ $elapsedPretty(file.duration) }})
                 </span>
               </div>
