@@ -7,8 +7,15 @@
 	.st3{font-family:'GentiumBookBasic';}
 	.st4{font-size:800px;}
 	.st5{fill:#474747;}
+	.plus-badge{fill:url(#PLUS_GRAD);}
 </style>
-<title>bgAsset 6</title>
+<title>Audiobookshelf Plus</title>
+<defs>
+	<linearGradient id="PLUS_GRAD" x1="0%" y1="0%" x2="100%" y2="100%">
+		<stop offset="0%" style="stop-color:#1AD691"/>
+		<stop offset="100%" style="stop-color:#0FA96E"/>
+	</linearGradient>
+</defs>
 <g id="Layer_2_1_">
 	<g id="Layer_2-2">
 		<g id="Layer_4">
@@ -36,6 +43,13 @@
 			c-23.9,0-43.3,19.4-43.3,43.3v484.8c0,23.9,19.4,43.3,43.3,43.3L789.6,969.7z M717.9,514.6h98.7v10.3h-98.7V514.6z"/>
 		<path class="st0" d="M327.1,984.7h580.5c18,0,32.6,14.6,32.6,32.6v0c0,18-14.6,32.6-32.6,32.6H327.1c-18,0-32.6-14.6-32.6-32.6v0
 			C294.5,999.3,309.1,984.7,327.1,984.7z"/>
+		<!-- Plus Badge (top-right) -->
+		<g id="PlusBadge">
+			<circle class="st0" cx="988" cy="248" r="228"/>
+			<circle class="plus-badge" cx="988" cy="248" r="196"/>
+			<rect class="st0" x="955" y="132" width="66" height="232" rx="33" ry="33"/>
+			<rect class="st0" x="872" y="215" width="232" height="66" rx="33" ry="33"/>
+		</g>
 	</g>
 </g>
 </svg>
