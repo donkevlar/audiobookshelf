@@ -12,7 +12,7 @@
   </p>
 </div>
 
-## ⚠️ Frontend pull requests are not being reviewed or merged for the existing Vue frontend. The frontend is currently being rewritten and migrated to React and should be available soon.
+
 
 # Audiobookshelf Plus
 
