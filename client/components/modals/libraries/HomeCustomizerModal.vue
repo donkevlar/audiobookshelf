@@ -9,8 +9,201 @@
     </template>
 
     <div class="w-full rounded-lg bg-bg shadow-lg border border-black-300 relative overflow-hidden flex flex-col" style="max-height: 82vh">
+      <!-- Top Tabs (Home Shelves | Color Theme) -->
+      <div v-if="canCustomizeTheme && viewMode === 'list'" class="px-5 sm:px-6 pt-3 border-b border-white/10 bg-primary/40 flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          class="px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 transition-colors cursor-pointer flex items-center gap-1.5"
+          :class="activeTab === 'shelves' ? 'border-yellow-400 text-white bg-bg/60' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'"
+          @click="setActiveTab('shelves')"
+        >
+          <span class="material-symbols text-base">view_agenda</span>
+          Home Shelves
+        </button>
+        <button
+          type="button"
+          class="px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 transition-colors cursor-pointer flex items-center gap-1.5"
+          :class="activeTab === 'theme' ? 'border-yellow-400 text-white bg-bg/60' : 'border-transparent text-gray-400 hover:text-white hover:bg-white/5'"
+          @click="setActiveTab('theme')"
+        >
+          <span class="material-symbols text-base">palette</span>
+          Color Theme
+        </button>
+      </div>
+
+      <!-- COLOR THEME TAB -->
+      <template v-if="activeTab === 'theme' && canCustomizeTheme && viewMode === 'list'">
+        <!-- Admin Theme Scope Switcher -->
+        <div v-if="userIsAdminOrUp" class="px-5 sm:px-6 py-3 border-b border-white/10 bg-primary/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div class="inline-flex rounded-lg bg-bg/80 p-1 border border-white/10">
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+              :class="themeScope === 'user' ? 'bg-primary text-white shadow-xs border border-white/15' : 'text-gray-400 hover:text-white'"
+              @click="setThemeScope('user')"
+            >
+              <span>My Theme</span>
+              <span v-if="hasUserThemeOverride" class="px-1.5 py-0.25 rounded text-[10px] bg-yellow-400/20 text-yellow-300 border border-yellow-400/40">Custom</span>
+            </button>
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+              :class="themeScope === 'global' ? 'bg-primary text-white shadow-xs border border-white/15' : 'text-gray-400 hover:text-white'"
+              @click="setThemeScope('global')"
+            >
+              Global Server Default
+            </button>
+          </div>
+
+          <div v-if="themeScope === 'global'" class="flex items-center gap-2.5">
+            <span id="label-global-allow-user-color" class="text-xs text-gray-200">Allow users to choose their own color theme</span>
+            <ui-toggle-switch v-model="globalAllowUserColorOverride" size="sm" labeled-by="label-global-allow-user-color" />
+          </div>
+          <p v-else class="text-xs text-gray-400">Changes here only affect your account.</p>
+        </div>
+
+        <div class="px-5 sm:px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div>
+            <p class="text-sm font-semibold text-white">
+              {{ isGlobalThemeScope ? 'Global Server Default Color Theme' : 'My Color Theme' }}
+            </p>
+            <p class="text-xs text-gray-400">
+              {{ isGlobalThemeScope ? 'Select the default color palette for all users. Changes preview live until saved.' : 'Choose your personal color theme. Selections preview live until saved.' }}
+            </p>
+            <p v-if="!isGlobalThemeScope && !allowUserColorOverride && userIsAdminOrUp" class="text-[11px] text-yellow-300 mt-1">
+              User theme overrides are disabled globally; available to admins only.
+            </p>
+            <p v-else-if="isGlobalThemeScope && hasUserThemeOverride" class="text-[11px] text-yellow-300 mt-1">
+              Note: You currently have a personal theme override ("My Theme") which takes precedence for your account.
+            </p>
+          </div>
+          <ui-btn v-if="selectedColorScheme !== 'custom'" small color="bg-primary" @click="startCustomThemeFromCurrent">
+            Customize Colors
+          </ui-btn>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-5 sm:px-6 py-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <!-- Use Server Default Card (User Scope Only) -->
+            <button
+              v-if="!isGlobalThemeScope"
+              type="button"
+              class="text-left rounded-lg p-3 border transition-all cursor-pointer relative"
+              :class="!selectedColorScheme ? 'border-yellow-400 bg-white/10 ring-1 ring-yellow-400/60' : 'border-white/10 bg-bg/60 hover:bg-white/5 hover:border-white/25'"
+              @click="selectColorScheme(null)"
+            >
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-sm font-semibold text-white truncate">Use Server Default</span>
+                <span v-if="!selectedColorScheme" class="material-symbols text-lg text-yellow-400 shrink-0">check_circle</span>
+              </div>
+              <p class="text-xs text-gray-400 mb-2.5 min-h-[2rem]">Follows server theme ({{ serverPresetLabel }}).</p>
+              <div class="flex items-center gap-1.5">
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: serverPalette.primary }" title="Primary Chrome" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: serverPalette.bg }" title="Background" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: serverPalette.secondary }" title="Secondary Surface" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: serverPalette.accent }" title="Accent" />
+              </div>
+            </button>
+
+            <!-- 12 Curated Preset Cards -->
+            <button
+              v-for="preset in brandingPresets"
+              :key="preset.id"
+              type="button"
+              class="text-left rounded-lg p-3 border transition-all cursor-pointer relative"
+              :class="selectedColorScheme === preset.id ? 'border-yellow-400 bg-white/10 ring-1 ring-yellow-400/60' : 'border-white/10 bg-bg/60 hover:bg-white/5 hover:border-white/25'"
+              @click="selectColorScheme(preset.id)"
+            >
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-sm font-semibold text-white truncate">{{ preset.name }}</span>
+                <span v-if="selectedColorScheme === preset.id" class="material-symbols text-lg text-yellow-400 shrink-0">check_circle</span>
+              </div>
+              <p class="text-xs text-gray-400 mb-2.5 min-h-[2rem]">{{ preset.description }}</p>
+              <div class="flex items-center gap-1.5">
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: preset.colors.primary }" title="Primary Chrome" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: preset.colors.bg }" title="Background" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: preset.colors.secondary }" title="Secondary Surface" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: preset.colors.accent }" title="Accent" />
+              </div>
+            </button>
+
+            <!-- Custom Option Card -->
+            <button
+              type="button"
+              class="text-left rounded-lg p-3 border transition-all cursor-pointer relative"
+              :class="selectedColorScheme === 'custom' ? 'border-yellow-400 bg-white/10 ring-1 ring-yellow-400/60' : 'border-white/10 bg-bg/60 hover:bg-white/5 hover:border-white/25'"
+              @click="selectColorScheme('custom')"
+            >
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-sm font-semibold text-white flex items-center gap-1.5">
+                  <span class="material-symbols text-base text-yellow-400">palette</span>
+                  Custom Colors
+                </span>
+                <span v-if="selectedColorScheme === 'custom'" class="material-symbols text-lg text-yellow-400 shrink-0">check_circle</span>
+              </div>
+              <p class="text-xs text-gray-400 mb-2.5 min-h-[2rem]">Define your own 4-color palette with automatic surface shading.</p>
+              <div class="flex items-center gap-1.5">
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: customThemeColors.primary }" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: customThemeColors.bg }" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: customThemeColors.secondary }" />
+                <span class="w-5 h-5 rounded-full border border-white/25" :style="{ backgroundColor: customThemeColors.accent }" />
+              </div>
+            </button>
+          </div>
+
+          <!-- Custom Color Pickers -->
+          <div v-if="selectedColorScheme === 'custom'" class="mt-4 pt-4 border-t border-white/10">
+            <h3 class="text-sm font-semibold text-white mb-3">Custom Palette</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div v-for="field in customColorFields" :key="field.key" class="bg-bg/70 border border-white/10 rounded-lg p-3">
+                <label class="block text-xs font-medium text-gray-200 mb-1">{{ field.label }}</label>
+                <p class="text-[11px] text-gray-400 mb-2">{{ field.hint }}</p>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="color"
+                    :value="isValidHex(customThemeColors[field.key]) ? customThemeColors[field.key] : '#373838'"
+                    class="w-9 h-9 rounded border border-white/20 bg-transparent cursor-pointer shrink-0"
+                    @input="updateCustomThemeColor(field.key, $event.target.value)"
+                  />
+                  <ui-text-input
+                    :value="customThemeColors[field.key]"
+                    placeholder="#373838"
+                    class="w-full font-mono text-xs"
+                    @input="updateCustomThemeColor(field.key, $event)"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div v-if="themeContrastWarnings.length" class="mt-3 p-3 rounded-lg bg-warning/15 border border-warning/40 text-xs text-yellow-100 space-y-1">
+              <p class="font-semibold flex items-center gap-1.5">
+                <span class="material-symbols text-base text-warning">warning</span>
+                Contrast notice (WCAG AA recommends ≥ 4.5:1):
+              </p>
+              <ul class="list-disc list-inside text-gray-200 space-y-0.5">
+                <li v-for="(warn, idx) in themeContrastWarnings" :key="idx">{{ warn }}</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-5 sm:px-6 py-3.5 border-t border-white/10 bg-primary/25 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <ui-btn small color="bg-primary" :disabled="saving" @click="resetThemeToDefault">
+            {{ isGlobalThemeScope ? 'Reset to Default' : 'Reset to Server Default' }}
+          </ui-btn>
+          <div class="flex items-center gap-2">
+            <ui-btn small color="bg-primary" :disabled="saving" @click="show = false">
+              {{ $strings.ButtonCancel }}
+            </ui-btn>
+            <ui-btn small color="bg-success" :loading="saving" :disabled="!isCustomThemeColorsValid" @click="saveTheme">
+              {{ $strings.ButtonSave }}
+            </ui-btn>
+          </div>
+        </div>
+      </template>
+
       <!-- Loading Overlay -->
-      <div v-if="loadingData" class="p-10 flex items-center justify-center gap-3 text-gray-300">
+      <div v-else-if="loadingData" class="p-10 flex items-center justify-center gap-3 text-gray-300">
         <span class="material-symbols text-2xl animate-spin text-yellow-400">progress_activity</span>
         <span class="text-sm">Loading library options...</span>
       </div>
@@ -515,6 +708,9 @@
 
 <script>
 import draggable from 'vuedraggable'
+import { BRANDING_PRESETS, applyBranding, getContrastRatio, getPresetById, resolvePalette } from '@/plugins/branding'
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
 const BUILTIN_BOOK_SHELVES = [
   { id: 'continue-listening', defaultLabel: 'Continue Listening', labelStringKey: 'LabelContinueListening' },
@@ -543,8 +739,25 @@ export default {
     return {
       loadingData: false,
       saving: false,
+      activeTab: 'shelves', // 'shelves' | 'theme'
       editScope: 'library', // 'library' | 'personal'
       allowUserHomeShelves: true,
+      themeScope: 'user', // 'user' | 'global'
+      brandingPresets: BRANDING_PRESETS,
+      selectedColorScheme: null,
+      globalAllowUserColorOverride: true,
+      customThemeColors: {
+        bg: '#373838',
+        primary: '#232323',
+        secondary: '#2e2e2e',
+        accent: '#1ad691'
+      },
+      customColorFields: [
+        { key: 'primary', label: 'Primary Chrome', hint: 'Top bar, player & inputs' },
+        { key: 'bg', label: 'Surface Background', hint: 'Cards, modals & sidebars' },
+        { key: 'secondary', label: 'Secondary Surface', hint: 'Subtle containers & tables' },
+        { key: 'accent', label: 'Accent', hint: 'Play button & key actions' }
+      ],
       viewMode: 'list', // 'list' | 'edit-filter' | 'edit-collection' | 'edit-builtin'
       editingIndex: -1,
       draftShelves: [],
@@ -564,9 +777,11 @@ export default {
       if (val) {
         this.init()
       } else {
+        this.activeTab = 'shelves'
         this.viewMode = 'list'
         this.editingIndex = -1
         this.editForm = null
+        applyBranding(this.$store.getters.getEffectiveBranding, this.routerBasePath, { persist: false })
       }
     }
   },
@@ -591,6 +806,47 @@ export default {
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
+    },
+    routerBasePath() {
+      return this.$store.state.routerBasePath || ''
+    },
+    serverBranding() {
+      return this.$store.getters.getBranding
+    },
+    serverPalette() {
+      return resolvePalette(this.serverBranding)
+    },
+    serverPresetLabel() {
+      const scheme = this.serverBranding?.colorScheme || 'default'
+      if (scheme === 'custom') return 'Custom'
+      return getPresetById(scheme).name
+    },
+    allowUserColorOverride() {
+      return this.serverBranding?.allowUserColorOverride !== false
+    },
+    canCustomizeTheme() {
+      return this.allowUserColorOverride || this.userIsAdminOrUp
+    },
+    isGlobalThemeScope() {
+      return this.userIsAdminOrUp && this.themeScope === 'global'
+    },
+    hasUserThemeOverride() {
+      return !!this.user?.brandingColorScheme
+    },
+    isCustomThemeColorsValid() {
+      if (this.selectedColorScheme !== 'custom') return true
+      return ['bg', 'primary', 'secondary', 'accent'].every((k) => HEX_RE.test((this.customThemeColors[k] || '').trim()))
+    },
+    themeContrastWarnings() {
+      if (this.selectedColorScheme !== 'custom' || !this.isCustomThemeColorsValid) return []
+      const warnings = []
+      const whiteOnBg = getContrastRatio('#ffffff', this.customThemeColors.bg)
+      const whiteOnPrimary = getContrastRatio('#ffffff', this.customThemeColors.primary)
+      const primaryOnAccent = getContrastRatio(this.customThemeColors.primary, this.customThemeColors.accent)
+      if (whiteOnBg < 4.5) warnings.push(`White text on Surface Background is ${whiteOnBg}:1 (darken Surface Background).`)
+      if (whiteOnPrimary < 4.5) warnings.push(`White text on Primary Chrome is ${whiteOnPrimary}:1 (darken Primary Chrome).`)
+      if (primaryOnAccent < 4.5) warnings.push(`Primary icon on Accent button is ${primaryOnAccent}:1 (brighten Accent or darken Primary Chrome).`)
+      return warnings
     },
     globalAllowUserHomeShelves() {
       return this.$store.state.serverSettings?.allowUserHomeShelves !== false
@@ -717,8 +973,169 @@ export default {
       this.editScope = scope
       this.loadDraftShelvesForScope()
     },
+    setActiveTab(tab) {
+      if (this.activeTab === tab) return
+      this.activeTab = tab
+      if (tab === 'theme') {
+        this.loadThemeDraftForScope()
+      } else {
+        applyBranding(this.$store.getters.getEffectiveBranding, this.routerBasePath, { persist: false })
+      }
+    },
+    setThemeScope(scope) {
+      if (this.themeScope === scope) return
+      this.themeScope = scope
+      this.loadThemeDraftForScope()
+      applyBranding(this.$store.getters.getEffectiveBranding, this.routerBasePath, { persist: false })
+    },
+    isValidHex(val) {
+      return HEX_RE.test((val || '').trim())
+    },
+    normalizedCustomThemeColors() {
+      return {
+        bg: (this.customThemeColors.bg || '').trim().toLowerCase(),
+        primary: (this.customThemeColors.primary || '').trim().toLowerCase(),
+        secondary: (this.customThemeColors.secondary || '').trim().toLowerCase(),
+        accent: (this.customThemeColors.accent || '').trim().toLowerCase()
+      }
+    },
+    loadThemeDraftForScope() {
+      this.globalAllowUserColorOverride = this.serverBranding?.allowUserColorOverride !== false
+      if (this.isGlobalThemeScope) {
+        const scheme = this.serverBranding?.colorScheme || 'default'
+        this.selectedColorScheme = scheme
+        const fallback = getPresetById(scheme === 'custom' ? 'default' : scheme).colors
+        const savedCustom = this.serverBranding?.customColors
+        this.customThemeColors = {
+          bg: savedCustom?.bg || fallback.bg,
+          primary: savedCustom?.primary || fallback.primary,
+          secondary: savedCustom?.secondary || fallback.secondary,
+          accent: savedCustom?.accent || fallback.accent
+        }
+      } else {
+        const savedScheme = this.user?.brandingColorScheme || null
+        this.selectedColorScheme = savedScheme
+        const fallback = this.serverPalette
+        const savedCustom = this.user?.brandingCustomColors
+        this.customThemeColors = {
+          bg: savedCustom?.bg || fallback.bg,
+          primary: savedCustom?.primary || fallback.primary,
+          secondary: savedCustom?.secondary || fallback.secondary,
+          accent: savedCustom?.accent || fallback.accent
+        }
+      }
+    },
+    previewThemeDraft() {
+      const base = this.serverBranding
+      const scheme = this.isGlobalThemeScope ? this.selectedColorScheme || 'default' : this.selectedColorScheme
+      const draft = scheme
+        ? {
+            ...base,
+            colorScheme: scheme,
+            customColors: scheme === 'custom' ? { ...this.customThemeColors } : null
+          }
+        : base
+      applyBranding(draft, this.routerBasePath, { persist: false })
+    },
+    selectColorScheme(schemeId) {
+      this.selectedColorScheme = this.isGlobalThemeScope ? schemeId || 'default' : schemeId || null
+      this.previewThemeDraft()
+    },
+    startCustomThemeFromCurrent() {
+      const sourcePalette = this.selectedColorScheme
+        ? resolvePalette({ colorScheme: this.selectedColorScheme, customColors: this.customThemeColors })
+        : this.serverPalette
+      this.customThemeColors = {
+        bg: sourcePalette.bg,
+        primary: sourcePalette.primary,
+        secondary: sourcePalette.secondary,
+        accent: sourcePalette.accent
+      }
+      this.selectedColorScheme = 'custom'
+      this.previewThemeDraft()
+    },
+    updateCustomThemeColor(key, value) {
+      this.$set(this.customThemeColors, key, String(value || '').trim())
+      if (this.isCustomThemeColorsValid) {
+        this.previewThemeDraft()
+      }
+    },
+    async resetThemeToDefault() {
+      this.saving = true
+      try {
+        if (this.isGlobalThemeScope) {
+          const result = await this.$store.dispatch('updateServerSettings', {
+            brandingColorScheme: 'default',
+            brandingCustomColors: null,
+            brandingAllowUserColorOverride: true
+          })
+          if (result?.error) {
+            this.$toast.error(result.error)
+            return
+          }
+          this.loadThemeDraftForScope()
+          this.$toast.success('Server color theme reset to default')
+          this.show = false
+        } else {
+          const res = await this.$axios.$patch('/api/me/branding', { colorScheme: null })
+          if (res?.user) {
+            this.$store.commit('user/setUser', res.user)
+          }
+          this.loadThemeDraftForScope()
+          this.$toast.success('Color theme reset to server default')
+          this.show = false
+        }
+      } catch (error) {
+        console.error('Failed to reset color theme', error)
+        this.$toast.error(error?.response?.data || 'Failed to reset color theme')
+      } finally {
+        this.saving = false
+      }
+    },
+    async saveTheme() {
+      if (!this.isCustomThemeColorsValid) return
+      this.saving = true
+      try {
+        if (this.isGlobalThemeScope) {
+          const payload = {
+            brandingColorScheme: this.selectedColorScheme || 'default',
+            brandingCustomColors: this.selectedColorScheme === 'custom' ? this.normalizedCustomThemeColors() : null,
+            brandingAllowUserColorOverride: !!this.globalAllowUserColorOverride
+          }
+          const result = await this.$store.dispatch('updateServerSettings', payload)
+          if (result?.error) {
+            this.$toast.error(result.error)
+            return
+          }
+          this.loadThemeDraftForScope()
+          this.$toast.success('Server color theme saved')
+          this.show = false
+        } else {
+          const payload = {
+            colorScheme: this.selectedColorScheme || null
+          }
+          if (this.selectedColorScheme === 'custom') {
+            payload.customColors = this.normalizedCustomThemeColors()
+          }
+          const res = await this.$axios.$patch('/api/me/branding', payload)
+          if (res?.user) {
+            this.$store.commit('user/setUser', res.user)
+          }
+          this.loadThemeDraftForScope()
+          this.$toast.success('Color theme saved')
+          this.show = false
+        }
+      } catch (error) {
+        console.error('Failed to save color theme', error)
+        this.$toast.error(error?.response?.data || 'Failed to save color theme')
+      } finally {
+        this.saving = false
+      }
+    },
     async init() {
       if (!this.libraryId) return
+      this.activeTab = 'shelves'
+      this.themeScope = 'user'
       this.viewMode = 'list'
       this.editingIndex = -1
       this.editForm = null
@@ -727,6 +1144,7 @@ export default {
       this.editScope = this.userIsAdminOrUp ? 'library' : 'personal'
       this.allowUserHomeShelves = this.library?.settings?.allowUserHomeShelves !== false
       this.loadDraftShelvesForScope()
+      this.loadThemeDraftForScope()
 
       try {
         const reqs = [this.$axios.$get(`/api/libraries/${this.libraryId}/filterdata`).catch(() => null)]
@@ -1034,6 +1452,9 @@ export default {
         this.saving = false
       }
     }
+  },
+  beforeDestroy() {
+    applyBranding(this.$store.getters.getEffectiveBranding, this.routerBasePath, { persist: false })
   }
 }
 </script>
