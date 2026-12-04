@@ -4,6 +4,7 @@ const xml2js = require('xml2js')
 const { LRUCache } = require('lru-cache')
 const Logger = require('../../Logger')
 const StreamZip = require('../../libs/nodeStreamZip')
+const archiver = require('../../libs/archiver')
 const fs = require('../../libs/fsExtra')
 const parseOpfMetadata = require('./parseOpfMetadata')
 const { xmlToJSON } = require('../index')
@@ -19,6 +20,12 @@ const MAX_AUDIO_ENTRY_BYTES = 1024 * 1024 * 1024 // 1 GB cap against ZIP bombs
 
 /** @type {Map<string, Promise<boolean>>} */
 const IN_FLIGHT_EXTRACTIONS = new Map()
+
+/** @type {Map<string, Promise<{ stripped: boolean, path: string }>>} */
+const IN_FLIGHT_LITE_BUILDS = new Map()
+
+const STRIP_AUDIO_EXTENSIONS = new Set(['.mp3', '.m4a', '.m4b', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac'])
+const DEFAULT_MIN_AUDIO_BYTES_TO_STRIP = 512 * 1024 // 512 KB
 
 const AUDIO_EXTENSION_MIME_FALLBACK = {
   '.mp3': 'audio/mpeg',
@@ -758,6 +765,160 @@ async function extractAudioTrackToFile(epubPath, entryName, outputPath) {
 }
 
 /**
+ * Build a lightweight copy of an EPUB archive with embedded audio entries stripped out.
+ * Because the web reader streams EPUB3 audio separately via HTTP Range requests,
+ * omitting embedded audio reduces 500MB–2GB EPUB3 archives to a few MB for instant loading.
+ *
+ * Returns `{ stripped: false, path: epubPath }` when the archive has no significant embedded audio.
+ *
+ * @param {string} epubPath
+ * @param {string} outputPath Destination cache file path for the lightweight .epub
+ * @param {{ minAudioBytes?: number, extraAudioEntryNames?: string[] }} [options]
+ * @returns {Promise<{ stripped: boolean, path: string }>}
+ */
+async function createAudioStrippedEpub(epubPath, outputPath, options = {}) {
+  if (!epubPath || !outputPath) return { stripped: false, path: epubPath }
+
+  if (await fs.pathExists(outputPath)) {
+    return { stripped: true, path: outputPath }
+  }
+
+  if (IN_FLIGHT_LITE_BUILDS.has(outputPath)) {
+    return IN_FLIGHT_LITE_BUILDS.get(outputPath)
+  }
+
+  const minAudioBytes = Number.isFinite(options.minAudioBytes) ? options.minAudioBytes : DEFAULT_MIN_AUDIO_BYTES_TO_STRIP
+  const extraAudioSet = new Set(Array.isArray(options.extraAudioEntryNames) ? options.extraAudioEntryNames : [])
+
+  const buildPromise = (async () => {
+    if (await fs.pathExists(outputPath)) {
+      return { stripped: true, path: outputPath }
+    }
+
+    const zip = new StreamZip.async({ file: epubPath })
+    const uniqueSuffix = crypto.randomBytes(6).toString('hex')
+    const tempPath = `${outputPath}.${process.pid}.${uniqueSuffix}.tmp`
+    let writeStream = null
+
+    try {
+      const entriesMap = await zip.entries()
+      const allEntries = Object.values(entriesMap)
+
+      // Check central directory for embedded audio entries before doing any extraction work
+      let totalAudioBytes = 0
+      const audioEntryNames = new Set()
+      for (const entry of allEntries) {
+        if (entry.isDirectory) continue
+        const ext = Path.posix.extname(entry.name).toLowerCase()
+        if (STRIP_AUDIO_EXTENSIONS.has(ext) || extraAudioSet.has(entry.name)) {
+          audioEntryNames.add(entry.name)
+          totalAudioBytes += Number(entry.size) || 0
+        }
+      }
+
+      if (!audioEntryNames.size || totalAudioBytes < minAudioBytes) {
+        return { stripped: false, path: epubPath }
+      }
+
+      await fs.ensureDir(Path.dirname(outputPath))
+
+      await new Promise((resolve, reject) => {
+        writeStream = fs.createWriteStream(tempPath)
+        const archive = archiver('zip', { zlib: { level: 1 } })
+
+        let settled = false
+        let aborted = false
+        const fail = (err) => {
+          aborted = true
+          if (settled) return
+          settled = true
+          try {
+            archive.abort()
+          } catch {}
+          try {
+            writeStream.destroy()
+          } catch {}
+          reject(err)
+        }
+
+        writeStream.on('close', () => {
+          if (!settled) {
+            settled = true
+            resolve()
+          }
+        })
+        writeStream.on('error', fail)
+        archive.on('error', fail)
+
+        archive.pipe(writeStream)
+
+        ;(async () => {
+          try {
+            // EPUB spec requires `mimetype` as the first, uncompressed entry when present
+            const mimetypeEntry = entriesMap['mimetype']
+            if (mimetypeEntry && !mimetypeEntry.isDirectory && !aborted) {
+              const mimeBuf = await zip.entryData(mimetypeEntry.name)
+              if (!aborted) {
+                archive.append(mimeBuf, { name: 'mimetype', store: true })
+              }
+            }
+
+            for (const entry of allEntries) {
+              if (aborted) break
+              if (entry.isDirectory) continue
+              if (entry.name === 'mimetype') continue
+              if (audioEntryNames.has(entry.name)) {
+                // Keep a 0-byte placeholder so epubjs's Resources.replacements() finds every OPF manifest entry
+                archive.append(Buffer.alloc(0), { name: entry.name, store: true })
+                continue
+              }
+
+              const data = await zip.entryData(entry.name)
+              if (aborted) break
+              archive.append(data, { name: entry.name })
+            }
+
+            if (!aborted) {
+              await archive.finalize()
+            }
+          } catch (err) {
+            fail(err)
+          }
+        })()
+      })
+
+      if (!(await fs.pathExists(outputPath))) {
+        await fs.move(tempPath, outputPath, { overwrite: false }).catch(async (err) => {
+          if (err?.code === 'EEXIST' || (await fs.pathExists(outputPath))) {
+            await fs.remove(tempPath).catch(() => {})
+            return
+          }
+          throw err
+        })
+      } else {
+        await fs.remove(tempPath).catch(() => {})
+      }
+
+      Logger.info(`[parseEpub3MediaOverlays] Created lightweight EPUB (${audioEntryNames.size} audio entries stripped, saved ~${Math.round(totalAudioBytes / (1024 * 1024))} MB) at "${outputPath}"`)
+      return { stripped: true, path: outputPath }
+    } catch (error) {
+      await fs.remove(tempPath).catch(() => {})
+      Logger.warn(`[parseEpub3MediaOverlays] Failed to create audio-stripped EPUB for "${epubPath}", falling back to original`, error)
+      return { stripped: false, path: epubPath }
+    } finally {
+      await zip.close().catch(() => {})
+    }
+  })()
+
+  IN_FLIGHT_LITE_BUILDS.set(outputPath, buildPromise)
+  try {
+    return await buildPromise
+  } finally {
+    IN_FLIGHT_LITE_BUILDS.delete(outputPath)
+  }
+}
+
+/**
  * Clear the parsed manifest cache (useful for tests or forced rescans).
  */
 function clearCache() {
@@ -771,5 +932,6 @@ module.exports = {
   parseSmilDocument,
   extractAudioTrackBuffer,
   extractAudioTrackToFile,
+  createAudioStrippedEpub,
   clearCache
 }

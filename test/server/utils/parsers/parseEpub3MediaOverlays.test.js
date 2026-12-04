@@ -256,5 +256,49 @@ describe('parseEpub3MediaOverlays', () => {
       expect(parsed.activeClass).to.equal('valid-class')
       expect(parsed.cues).to.have.lengthOf(1)
     })
+
+    it('creates an audio-stripped lightweight EPUB while preserving text/OPF/mimetype and skipping non-audio EPUBs', async () => {
+      const StreamZip = require('../../../../server/libs/nodeStreamZip')
+      const liteOutPath = Path.join(tmpDir, 'cache', 'lite.epub')
+
+      // Strip audio from the EPUB3 fixture (with minAudioBytes: 1 for small test fixture)
+      const res = await parseEpub3MediaOverlays.createAudioStrippedEpub(epubPath, liteOutPath, { minAudioBytes: 1 })
+      expect(res.stripped).to.be.true
+      expect(res.path).to.equal(liteOutPath)
+      expect(fs.existsSync(liteOutPath)).to.be.true
+
+      // Inspect stripped archive entries
+      const zip = new StreamZip.async({ file: liteOutPath })
+      try {
+        const entries = await zip.entries()
+        expect(entries['mimetype']).to.exist
+        expect(entries['META-INF/container.xml']).to.exist
+        expect(entries['OEBPS/content.opf']).to.exist
+        expect(entries['OEBPS/Text/ch1.xhtml']).to.exist
+        expect(entries['OEBPS/Audio/ch1.mp3']).to.exist
+        expect(entries['OEBPS/Audio/ch1.mp3'].size).to.equal(0)
+        expect(entries['OEBPS/Audio/ch2.mp3']).to.exist
+        expect(entries['OEBPS/Audio/ch2.mp3'].size).to.equal(0)
+      } finally {
+        await zip.close()
+      }
+
+      // Calling again returns cached file immediately
+      const cachedRes = await parseEpub3MediaOverlays.createAudioStrippedEpub(epubPath, liteOutPath, { minAudioBytes: 1 })
+      expect(cachedRes.stripped).to.be.true
+      expect(cachedRes.path).to.equal(liteOutPath)
+
+      // Plain EPUB without audio is not repacked
+      const plainEpubPath = Path.join(tmpDir, 'plain.epub')
+      await createEpubArchive(plainEpubPath, {
+        mimetype: 'application/epub+zip',
+        'OEBPS/Text/ch1.xhtml': '<html><body><p>Text only</p></body></html>'
+      })
+      const plainOutPath = Path.join(tmpDir, 'cache', 'plain-lite.epub')
+      const plainRes = await parseEpub3MediaOverlays.createAudioStrippedEpub(plainEpubPath, plainOutPath, { minAudioBytes: 1 })
+      expect(plainRes.stripped).to.be.false
+      expect(plainRes.path).to.equal(plainEpubPath)
+      expect(fs.existsSync(plainOutPath)).to.be.false
+    })
   })
 })

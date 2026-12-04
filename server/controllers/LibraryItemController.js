@@ -1145,20 +1145,26 @@ class LibraryItemController {
       return res.sendStatus(404)
     }
     const ebookFilePath = ebookFile.metadata.path
+    const wantsLite = req.query.lite === '1' || req.query.lite === 'true'
+    const { path: fileToSend, isLite } = wantsLite ? await LibraryItemController.resolveLiteEpubPath(ebookFilePath) : { path: ebookFilePath, isLite: false }
 
-    Logger.info(`[LibraryItemController] User "${req.user.username}" requested download for item "${req.libraryItem.media.title}" ebook at "${ebookFilePath}"`)
+    Logger.info(`[LibraryItemController] User "${req.user.username}" requested download for item "${req.libraryItem.media.title}" ebook at "${fileToSend}"${isLite ? ' (lite)' : ''}`)
+
+    if (isLite) {
+      res.set('Cache-Control', 'private, no-cache')
+    }
 
     if (global.XAccel) {
-      const encodedURI = encodeUriPath(global.XAccel + ebookFilePath)
+      const encodedURI = encodeUriPath(global.XAccel + fileToSend)
       Logger.debug(`Use X-Accel to serve static file ${encodedURI}`)
       return res.status(204).header({ 'X-Accel-Redirect': encodedURI }).send()
     }
 
     try {
-      await new Promise((resolve, reject) => res.sendFile(ebookFilePath, (error) => (error ? reject(error) : resolve())))
-      Logger.info(`[LibraryItemController] Downloaded ebook file "${ebookFilePath}"`)
+      await new Promise((resolve, reject) => res.sendFile(fileToSend, (error) => (error ? reject(error) : resolve())))
+      Logger.info(`[LibraryItemController] Downloaded ebook file "${fileToSend}"`)
     } catch (error) {
-      Logger.error(`[LibraryItemController] Failed to download ebook file "${ebookFilePath}"`, error)
+      Logger.error(`[LibraryItemController] Failed to download ebook file "${fileToSend}"`, error)
       LibraryItemController.handleDownloadError(error, res)
     }
   }
@@ -1222,8 +1228,44 @@ class LibraryItemController {
   }
 
   /**
+   * Resolve a cached audio-stripped lightweight EPUB path when the source .epub contains embedded audio.
+   * Falls back seamlessly to the original path if no significant audio is present or on any error.
+   *
+   * @param {string} epubPath
+   * @returns {Promise<{ path: string, isLite: boolean }>}
+   */
+  static async resolveLiteEpubPath(epubPath) {
+    if (!epubPath || Path.extname(epubPath).toLowerCase() !== '.epub') {
+      return { path: epubPath, isLite: false }
+    }
+    try {
+      const stat = await fs.stat(epubPath)
+      // Skip tiny files (< 2 MB) to avoid unnecessary repacking
+      if (stat.size < 2 * 1024 * 1024) {
+        return { path: epubPath, isLite: false }
+      }
+      const hash = crypto.createHash('sha256').update(`${epubPath}:${stat.mtimeMs}:${stat.size}`).digest('hex').slice(0, 24)
+      const cacheRoot =
+        CacheManager.Epub3AudioCachePath ||
+        (global.MetadataPath ? Path.join(global.MetadataPath, 'cache', 'epub3-audio') : Path.join(os.tmpdir(), 'abs-epub3-audio-cache'))
+      const litePath = Path.join(cacheRoot, hash, 'lite.epub')
+
+      const existedBefore = await fs.pathExists(litePath)
+      const result = await parseEpub3MediaOverlays.createAudioStrippedEpub(epubPath, litePath)
+      if (result.stripped && !existedBefore) {
+        CacheManager.pruneEpub3AudioCache(cacheRoot).catch(() => {})
+      }
+      return { path: result.path, isLite: result.stripped }
+    } catch (error) {
+      Logger.warn(`[LibraryItemController] Failed to resolve lite EPUB for "${epubPath}", serving original`, error)
+      return { path: epubPath, isLite: false }
+    }
+  }
+
+  /**
    * GET api/items/:id/epub3
    * Streams the item's EPUB3 file (prefers linked EPUB3 from separate folder, falls back to primary .epub ebookFile).
+   * Pass ?lite=1 to serve an audio-stripped lightweight EPUB for fast web-reader loading.
    *
    * @param {LibraryItemControllerRequest} req
    * @param {Response} res
@@ -1237,16 +1279,23 @@ class LibraryItemController {
       return res.sendStatus(404)
     }
 
+    const wantsLite = req.query.lite === '1' || req.query.lite === 'true'
+    const { path: fileToSend, isLite } = wantsLite ? await LibraryItemController.resolveLiteEpubPath(epub3Path) : { path: epub3Path, isLite: false }
+
+    if (isLite) {
+      res.set('Cache-Control', 'private, no-cache')
+    }
+
     if (global.XAccel) {
-      const encodedURI = encodeUriPath(global.XAccel + epub3Path)
+      const encodedURI = encodeUriPath(global.XAccel + fileToSend)
       Logger.debug(`Use X-Accel to serve static EPUB3 file ${encodedURI}`)
       return res.status(204).header({ 'X-Accel-Redirect': encodedURI }).send()
     }
 
     try {
-      await new Promise((resolve, reject) => res.sendFile(epub3Path, (error) => (error ? reject(error) : resolve())))
+      await new Promise((resolve, reject) => res.sendFile(fileToSend, (error) => (error ? reject(error) : resolve())))
     } catch (error) {
-      Logger.error(`[LibraryItemController] Failed to send EPUB3 file "${epub3Path}"`, error)
+      Logger.error(`[LibraryItemController] Failed to send EPUB3 file "${fileToSend}"`, error)
       LibraryItemController.handleDownloadError(error, res)
     }
   }

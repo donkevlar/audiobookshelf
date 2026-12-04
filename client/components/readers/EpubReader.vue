@@ -1,6 +1,42 @@
 <template>
   <div id="epub-reader" class="h-full w-full flex flex-col relative">
-    <div class="flex-1 min-h-0 flex items-center justify-center pt-14 pb-2">
+    <div class="flex-1 min-h-0 flex items-center justify-center pt-14 pb-2 relative">
+      <!-- Loading / Download Progress Overlay -->
+      <div
+        v-if="isLoadingBook || loadError"
+        class="absolute top-14 inset-x-0 bottom-0 z-10 flex items-center justify-center px-6 pointer-events-auto"
+      >
+        <div class="w-full max-w-sm rounded-xl bg-bg/95 text-white border border-white/15 shadow-2xl p-6 text-center">
+          <template v-if="loadError">
+            <span class="material-symbols text-4xl text-error mb-2">error</span>
+            <p class="text-sm font-medium text-white mb-1">Unable to load book</p>
+            <p class="text-xs text-gray-400 mb-4 break-words">{{ loadError }}</p>
+            <button
+              type="button"
+              class="px-4 py-1.5 rounded bg-success hover:bg-success/90 text-white text-xs font-medium cursor-pointer"
+              @click="retryInitEpub"
+            >
+              Retry
+            </button>
+          </template>
+          <template v-else>
+            <span class="material-symbols text-4xl text-yellow-400 animate-spin mb-3">progress_activity</span>
+            <p class="text-sm font-medium text-white mb-3">{{ loadStatusText }}</p>
+            <div class="w-full h-2 rounded-full bg-white/15 overflow-hidden mb-2">
+              <div
+                v-if="downloadProgressPercent !== null"
+                class="h-full bg-yellow-400 rounded-full transition-all duration-150"
+                :style="{ width: `${downloadProgressPercent}%` }"
+              ></div>
+              <div v-else class="h-full w-1/2 bg-yellow-400/80 rounded-full animate-pulse mx-auto"></div>
+            </div>
+            <p v-if="formattedDownloadProgress" class="text-xs font-mono text-gray-300">
+              {{ formattedDownloadProgress }}
+            </p>
+          </template>
+        </div>
+      </div>
+
       <button type="button" aria-label="Previous page" class="w-24 max-w-24 h-full hidden sm:flex items-center overflow-x-hidden justify-center opacity-50 hover:opacity-100">
         <span v-if="hasPrev" class="material-symbols text-6xl" @mousedown.prevent @click="prev">chevron_left</span>
       </button>
@@ -344,6 +380,13 @@ export default {
       windowHeight: 0,
       readAlongBarHeight: 0,
       isDestroyed: false,
+      initSeq: 0,
+      isLoadingBook: true,
+      loadStatusText: 'Preparing book...',
+      downloadLoadedBytes: 0,
+      downloadTotalBytes: 0,
+      downloadProgressPercent: null,
+      loadError: null,
       /** @type {ePub.Book} */
       book: null,
       /** @type {ePub.Rendition} */
@@ -549,6 +592,15 @@ export default {
       }
       return `/api/items/${this.libraryItemId}/ebook`
     },
+    formattedDownloadProgress() {
+      if (this.downloadTotalBytes > 0 && this.downloadProgressPercent !== null) {
+        return `${this.formatBytes(this.downloadLoadedBytes)} / ${this.formatBytes(this.downloadTotalBytes)} (${this.downloadProgressPercent}%)`
+      }
+      if (this.downloadLoadedBytes > 0) {
+        return `${this.formatBytes(this.downloadLoadedBytes)} downloaded`
+      }
+      return ''
+    },
     manifestSourceQuery() {
       return this.useEpub3Endpoint ? 'linked' : 'ebook'
     },
@@ -626,6 +678,30 @@ export default {
       const secs = s % 60
       const pad = (v) => String(v).padStart(2, '0')
       return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`
+    },
+    formatBytes(bytes) {
+      const n = Number(bytes) || 0
+      if (n < 1024) return `${n} B`
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`
+    },
+    retryInitEpub() {
+      for (const view of Array.from(this.iframeClickHandlers.keys())) {
+        this.detachIframeClickHandler(view)
+      }
+      if (this.rendition) {
+        try {
+          this.rendition.destroy()
+        } catch {}
+        this.rendition = null
+      }
+      if (this.book) {
+        try {
+          this.book.destroy()
+        } catch {}
+        this.book = null
+      }
+      this.initEpub()
     },
     updateSettings(settings) {
       this.ereaderSettings = {
@@ -1760,20 +1836,51 @@ export default {
     initEpub() {
       /** @type {EpubReader} */
       const reader = this
+      const seq = ++this.initSeq
+
+      this.isLoadingBook = true
+      this.loadError = null
+      this.loadStatusText = 'Preparing book...'
+      this.downloadLoadedBytes = 0
+      this.downloadTotalBytes = 0
+      this.downloadProgressPercent = null
 
       const customRequest = async (url) => {
         try {
-          return this.$axios.$get(url, {
-            responseType: 'arraybuffer'
+          const data = await this.$axios.$get(url, {
+            responseType: 'arraybuffer',
+            onDownloadProgress: (progressEvent) => {
+              if (this.isDestroyed || seq !== this.initSeq) return
+              const loaded = Number(progressEvent?.loaded) || 0
+              const total = Number(progressEvent?.total) || 0
+              this.downloadLoadedBytes = loaded
+              this.downloadTotalBytes = total
+              this.loadStatusText = 'Downloading book...'
+              if (total > 0) {
+                this.downloadProgressPercent = Math.min(100, Math.round((loaded / total) * 100))
+              }
+            }
           })
+          if (!this.isDestroyed && seq === this.initSeq) {
+            this.downloadProgressPercent = 100
+            this.loadStatusText = 'Rendering pages...'
+          }
+          return data
         } catch (error) {
           console.error('EpubReader.initEpub customRequest failed:', error)
+          if (!this.isDestroyed && seq === this.initSeq) {
+            this.isLoadingBook = false
+            this.loadError = error?.message || 'Failed to download book'
+          }
           throw error
         }
       }
 
+      const sep = reader.ebookUrl.includes('?') ? '&' : '?'
+      const loadUrl = `${reader.ebookUrl}${sep}lite=1`
+
       /** @type {ePub.Book} */
-      reader.book = new ePub(reader.ebookUrl, {
+      reader.book = new ePub(loadUrl, {
         width: this.readerWidth,
         height: this.readerHeight,
         openAs: 'epub',
@@ -1791,9 +1898,25 @@ export default {
         flow: 'paginated'
       })
 
-      reader.rendition.display(this.savedEbookLocation || reader.book.locations.start)
+      const initialTarget = this.savedEbookLocation || reader.book.locations.start
+      reader.rendition.display(initialTarget).catch((err) => {
+        if (this.isDestroyed || seq !== this.initSeq) return
+        if (this.savedEbookLocation) {
+          return reader.rendition.display().catch((fallbackErr) => {
+            if (this.isDestroyed || seq !== this.initSeq) return
+            console.error('EpubReader.initEpub fallback display failed:', fallbackErr)
+            this.isLoadingBook = false
+            this.loadError = this.loadError || fallbackErr?.message || 'Failed to render book'
+          })
+        }
+        console.error('EpubReader.initEpub display failed:', err)
+        this.isLoadingBook = false
+        this.loadError = this.loadError || err?.message || 'Failed to render book'
+      })
 
       reader.rendition.on('rendered', (section, view) => {
+        if (this.isDestroyed || seq !== this.initSeq) return
+        this.isLoadingBook = false
         this.applyTheme()
         this.attachIframeClickHandler(section, view)
         if (this.activeCue) {
@@ -1811,7 +1934,7 @@ export default {
 
       reader.book.ready
         .then(() => {
-          if (this.isDestroyed) return
+          if (this.isDestroyed || seq !== this.initSeq) return
           reader.rendition.on('relocated', reader.relocated)
           reader.rendition.on('keydown', reader.keyUp)
 
@@ -1838,6 +1961,10 @@ export default {
         })
         .catch((error) => {
           console.error('EpubReader.initEpub failed:', error)
+          if (!this.isDestroyed && seq === this.initSeq) {
+            this.isLoadingBook = false
+            this.loadError = this.loadError || error?.message || 'Failed to open book'
+          }
         })
     },
     getChapters() {
