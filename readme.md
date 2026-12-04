@@ -16,24 +16,33 @@
 
 # Audiobookshelf Plus
 
-**Audiobookshelf Plus** is a drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) — a self-hosted audiobook and podcast server — enhanced with EPUB3 Read-Along, custom branding & themes, customizable home shelves, and optimized audiobook streaming, while staying 100% compatible with upstream Audiobookshelf libraries and mobile apps.
+**Audiobookshelf Plus** is a drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) — a self-hosted audiobook and podcast server — enhanced with EPUB3 Read-Along, custom branding & themes, customizable home shelves, a native rich Discord/Webhook notification engine, and optimized audiobook streaming, while staying 100% compatible with upstream Audiobookshelf libraries and mobile apps.
 
-### What's New in Audiobookshelf Plus
+> [!NOTE]
+> **AI-Assisted Development Notice:** The additional features, UI enhancements, tests, and optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core server and client architecture remains based on upstream [Audiobookshelf](https://github.com/advplyr/audiobookshelf).
+
+### ✨ What's New in Audiobookshelf Plus
 
 - **EPUB3 Read-Along (SMIL 3.0 Media Overlays)**
-  - Separate per-library EPUB3 folders with automatic matching to existing audiobooks (and manual link/offset sync modal)
+  - Separate per-library EPUB3 folders with automatic matching to existing audiobooks (plus manual link/offset sync modal)
   - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting, passage highlights, chapter picker, and speed presets
   - Per-user **EPUB3 Read-Along** permission (`epub3ReadAlong`) configurable by admins
   - Full respect for **Audiobooks Only** library mode (linked Read-Along without importing unmatched standalone EPUB3s)
+- **Native Rich Discord & Webhook Notification Engine**
+  - Send rich, Bookshelf Traveler–style **Discord Embed Cards** (with cover art, clickable item links, custom accent colors, metadata fields, and live preview in Settings) and **Generic JSON Webhooks** directly from the server — no external bot or Apprise server required
+  - Real-time audiobook events: `onBookAdded`, `onBookFinished`, and `onBookStarted` (with per-library filtering and deduplication), alongside existing podcast & backup events and optional Apprise support
 - **Custom Branding & Themes**
   - Custom app title, subtitle, uploaded logo/icon, 12 built-in color presets, and custom hex palette support
-  - Global admin defaults with optional per-user color theme overrides
+  - Global admin defaults with optional per-user color theme overrides (accessible from Account or Customize Home)
 - **Library Home Customizer**
   - Reorder, toggle, and create custom home shelves (built-in shelves, specific collections, all collections, and dynamic multi-rule filter shelves)
   - Global library defaults with optional per-user Home screen customization
 - **Optimized Audiobook Streaming**
   - 65s HTTP keep-alive & streaming headers (`Accept-Ranges`, `X-Accel-Buffering: no`, private range caching), zero-DB direct-play Range hot path, lightweight 15s progress sync, atomic HLS segment writes, and faster HLS startup/seek recovery
-- **Companion Mobile App**: [Audiobookshelf Plus Mobile App](https://github.com/donkevlar/audiobookshelf-app) *(also 100% compatible with upstream production Audiobookshelf mobile apps)*
+- **Docker (GHCR) & Unraid Ready**
+  - Multi-arch (`linux/amd64`, `linux/arm64`) images published to `ghcr.io/donkevlar/audiobookshelf:latest`
+  - Ready-to-use [Unraid Docker Template](https://github.com/donkevlar/Unraid-Docker-Templates/blob/master/audiobookshelf-plus.xml)
+- **Companion Mobile App**: [Audiobookshelf Plus Mobile App](https://github.com/donkevlar/audiobookshelf-app) *(server is also 100% compatible with upstream production Audiobookshelf mobile apps)*
 
 ---
 
