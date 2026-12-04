@@ -1469,19 +1469,19 @@ module.exports = {
 
     // Has Ebook (includes linked EPUB3 files as well as primary ebookFile)
     if (filter.hasEbook === true) {
-      bookWhere.push(Sequelize.literal(`(book.ebookFile IS NOT NULL OR (json_valid(libraryItem.extraData) AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL))`))
+      bookWhere.push(Sequelize.literal(`(book.ebookFile IS NOT NULL OR (COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL))`))
     } else if (filter.hasEbook === false) {
-      bookWhere.push(Sequelize.literal(`(book.ebookFile IS NULL AND (libraryItem.extraData IS NULL OR NOT json_valid(libraryItem.extraData) OR json_extract(libraryItem.extraData, '$.epub3File') IS NULL))`))
+      bookWhere.push(Sequelize.literal(`(book.ebookFile IS NULL AND (libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.epub3File') IS NULL))`))
     }
 
     // Has EPUB3 Read-Along
     if (filter.hasEpub3 === true) {
       bookWhere.push(
-        Sequelize.literal(`((json_valid(libraryItem.extraData) AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL) OR (json_valid(book.ebookFile) AND json_extract(book.ebookFile, '$.hasMediaOverlays') = 1))`)
+        Sequelize.literal(`((COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL) OR (COALESCE(json_valid(book.ebookFile), 0) = 1 AND COALESCE(json_extract(book.ebookFile, '$.hasMediaOverlays'), 0) = 1))`)
       )
     } else if (filter.hasEpub3 === false) {
       bookWhere.push(
-        Sequelize.literal(`NOT ((json_valid(libraryItem.extraData) AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL) OR (json_valid(book.ebookFile) AND json_extract(book.ebookFile, '$.hasMediaOverlays') = 1))`)
+        Sequelize.literal(`((libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.epub3File') IS NULL) AND (book.ebookFile IS NULL OR COALESCE(json_valid(book.ebookFile), 0) = 0 OR COALESCE(json_extract(book.ebookFile, '$.hasMediaOverlays'), 0) != 1))`)
       )
     }
 

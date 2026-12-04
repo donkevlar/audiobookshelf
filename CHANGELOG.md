@@ -23,6 +23,17 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.4] — 2026-12-03
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest` / `donkevlar/audiobookshelf:2.38.0-epub3.4`
+
+### Fixed
+- **Custom Filtered Shelves (`hasEpub3: false` / `hasEbook: false`) SQLite `NULL` Bug**: Fixed SQLite three-valued logic in `libraryItemsBookFilters.getBooksForCustomShelf` where `NOT ((json_valid(extraData) AND ...) OR (json_valid(ebookFile) AND ...))` evaluated to `NULL` (dropping matching books) whenever `ebookFile` or `extraData` was `NULL`.
+- **Immediate Home Shelf Refresh & Empty-Shelf Note**: Emits an immediate client refresh event when saving or resetting Home shelves and clarifies in the customizer that empty shelves are automatically hidden.
+
+---
+
 ## [v2.38.0+epub3.3] — 2026-12-03
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

@@ -21,6 +21,7 @@
           <div>
             <p class="text-sm font-semibold text-white">{{ libraryName }} — Home Shelves</p>
             <p class="text-xs text-gray-400">Drag to reorder, toggle shelves on/off (like Discover), or add dynamic filtered and collection rows.</p>
+            <p class="text-[11px] text-gray-400 mt-0.5">Empty shelves (e.g. Continue Reading without ebook-only items in progress, Continue Series without a finished book in a series, or filters matching 0 items) are hidden automatically.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <ui-btn small color="bg-primary" @click="openNewFilterRow">
@@ -766,6 +767,7 @@ export default {
             homeShelves: null
           }
         })
+        this.$eventBus.$emit('home-shelves-updated', this.libraryId)
         this.$toast.success('Library home layout reset to default')
         this.show = false
       } catch (error) {
@@ -784,6 +786,7 @@ export default {
             homeShelves: this.draftShelves
           }
         })
+        this.$eventBus.$emit('home-shelves-updated', this.libraryId)
         this.$toast.success('Library home layout saved')
         this.show = false
       } catch (error) {

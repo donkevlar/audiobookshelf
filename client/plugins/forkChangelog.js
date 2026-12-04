@@ -6,6 +6,20 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.4',
+    version: '2.38.0+epub3.4',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-03T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Fixed
+- **Custom Filtered Home Rows (\`Exclude EPUB3\` / \`No Ebook\`):** Fixed SQLite \`NULL\` three-valued logic in \`getBooksForCustomShelf\` where books with \`NULL\` \`ebookFile\` or \`extraData\` were dropped by \`NOT (json_valid(...))\`.
+- **Instant Home Refresh:** Saving or resetting Customize Home now refreshes the Library Home shelves immediately.`
+  },
+  {
     name: 'v2.38.0+epub3.3',
     version: '2.38.0+epub3.3',
     isFork: true,

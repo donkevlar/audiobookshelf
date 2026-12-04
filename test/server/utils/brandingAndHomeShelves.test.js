@@ -2,11 +2,13 @@ const fs = require('fs')
 const os = require('os')
 const Path = require('path')
 const { expect } = require('chai')
+const { Sequelize } = require('sequelize')
 const ServerSettings = require('../../../server/objects/settings/ServerSettings')
 const { normalizeAndValidateHomeShelves } = require('../../../server/utils/homeShelves')
 const Database = require('../../../server/Database')
 const SocketAuthority = require('../../../server/SocketAuthority')
 const MiscController = require('../../../server/controllers/MiscController')
+const libraryItemsBookFilters = require('../../../server/utils/queries/libraryItemsBookFilters')
 
 // Minimal valid 1x1 transparent PNG bytes
 const PNG_1X1 = Buffer.from(
@@ -291,6 +293,76 @@ describe('Branding & Home Shelves Validation', () => {
       expect(delRes.statusCode).to.equal(200)
       expect(fs.existsSync(iconPath)).to.be.false
       expect(Database.serverSettings.brandingLogoUrl).to.be.null
+    })
+  })
+
+  describe('libraryItemsBookFilters.getBooksForCustomShelf (SQLite NULL-safe JSON predicates)', () => {
+    let libraryId
+    let mockUser
+
+    beforeEach(async () => {
+      global.ServerSettings = {}
+      Database.sequelize = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false })
+      Database.sequelize.uppercaseFirst = (str) => (str ? `${str[0].toUpperCase()}${str.substr(1)}` : '')
+      await Database.buildModels()
+
+      const library = await Database.libraryModel.create({ name: 'Books', mediaType: 'book' })
+      const folder = await Database.libraryFolderModel.create({ path: '/books', libraryId: library.id })
+      libraryId = library.id
+
+      // Book 1: Adventure audio-only book with NULL ebookFile & NULL extraData (most common audiobook)
+      const b1 = await Database.bookModel.create({ title: 'Audio Adventure', genres: ['Adventure'], audioFiles: [{}], tags: [], narrators: [], chapters: [], ebookFile: null })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b1.id, mediaType: 'book', title: 'Audio Adventure', libraryFiles: [], extraData: null })
+
+      // Book 2: Adventure with plain EPUB ebook (not EPUB3) and NULL extraData
+      const b2 = await Database.bookModel.create({ title: 'Plain Ebook Adventure', genres: ['Adventure'], audioFiles: [], tags: [], narrators: [], chapters: [], ebookFile: { ebookFormat: 'epub', hasMediaOverlays: false } })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b2.id, mediaType: 'book', title: 'Plain Ebook Adventure', libraryFiles: [], extraData: null })
+
+      // Book 3: Adventure with linked EPUB3 in extraData
+      const b3 = await Database.bookModel.create({ title: 'Linked EPUB3 Adventure', genres: ['Adventure'], audioFiles: [{}], tags: [], narrators: [], chapters: [], ebookFile: null })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b3.id, mediaType: 'book', title: 'Linked EPUB3 Adventure', libraryFiles: [], extraData: { epub3File: { metadata: { path: '/readalong/book3.epub' } } } })
+
+      // Book 4: Adventure with embedded EPUB3 media overlays
+      const b4 = await Database.bookModel.create({ title: 'Embedded EPUB3 Adventure', genres: ['Adventure'], audioFiles: [], tags: [], narrators: [], chapters: [], ebookFile: { ebookFormat: 'epub', hasMediaOverlays: true } })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b4.id, mediaType: 'book', title: 'Embedded EPUB3 Adventure', libraryFiles: [], extraData: null })
+
+      mockUser = {
+        id: 'user-1',
+        canAccessExplicitContent: true,
+        permissions: { accessAllTags: true, itemTagsSelected: [] }
+      }
+    })
+
+    afterEach(async () => {
+      await Database.sequelize.close()
+    })
+
+    it('correctly evaluates hasEpub3 false/true and hasEbook false/true with NULL ebookFile and extraData', async () => {
+      const noEpub3 = await libraryItemsBookFilters.getBooksForCustomShelf(libraryId, mockUser, {
+        limit: 12,
+        filter: { genres: ['Adventure'], genresMatch: 'any', hasEpub3: false }
+      })
+      expect(noEpub3.libraryItems.map((li) => li.media.title)).to.have.members(['Audio Adventure', 'Plain Ebook Adventure'])
+      expect(noEpub3.count).to.equal(2)
+
+      const onlyEpub3 = await libraryItemsBookFilters.getBooksForCustomShelf(libraryId, mockUser, {
+        limit: 12,
+        filter: { genres: ['Adventure'], genresMatch: 'any', hasEpub3: true }
+      })
+      expect(onlyEpub3.libraryItems.map((li) => li.media.title)).to.have.members(['Linked EPUB3 Adventure', 'Embedded EPUB3 Adventure'])
+      expect(onlyEpub3.count).to.equal(2)
+
+      const hasEbook = await libraryItemsBookFilters.getBooksForCustomShelf(libraryId, mockUser, {
+        limit: 12,
+        filter: { genres: ['Adventure'], hasEbook: true }
+      })
+      expect(hasEbook.libraryItems.map((li) => li.media.title)).to.have.members(['Plain Ebook Adventure', 'Linked EPUB3 Adventure', 'Embedded EPUB3 Adventure'])
+
+      const noEbook = await libraryItemsBookFilters.getBooksForCustomShelf(libraryId, mockUser, {
+        limit: 12,
+        filter: { genres: ['Adventure'], hasEbook: false }
+      })
+      expect(noEbook.libraryItems.map((li) => li.media.title)).to.deep.equal(['Audio Adventure'])
     })
   })
 })

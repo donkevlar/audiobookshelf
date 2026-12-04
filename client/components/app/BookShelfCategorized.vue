@@ -498,6 +498,11 @@ export default {
         this.fetchCategories()
       }
     },
+    homeShelvesUpdatedEvt(libraryId) {
+      if (!this.search && libraryId === this.currentLibraryId) {
+        this.fetchCategories()
+      }
+    },
     initListeners() {
       if (this.$root.socket) {
         this.$root.socket.on('library_updated', this.libraryUpdatedEvt)
@@ -543,10 +548,12 @@ export default {
   },
   mounted() {
     this.initListeners()
+    this.$eventBus.$on('home-shelves-updated', this.homeShelvesUpdatedEvt)
     this.init()
   },
   beforeDestroy() {
     this.removeListeners()
+    this.$eventBus.$off('home-shelves-updated', this.homeShelvesUpdatedEvt)
   }
 }
 </script>
