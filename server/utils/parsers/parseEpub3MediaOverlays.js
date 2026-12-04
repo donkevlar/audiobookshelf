@@ -24,7 +24,7 @@ const IN_FLIGHT_EXTRACTIONS = new Map()
 /** @type {Map<string, Promise<{ stripped: boolean, path: string }>>} */
 const IN_FLIGHT_LITE_BUILDS = new Map()
 
-const STRIP_AUDIO_EXTENSIONS = new Set(['.mp3', '.m4a', '.m4b', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac'])
+const STRIP_AUDIO_EXTENSIONS = new Set(['.mp3', '.m4a', '.m4b', '.mp4', '.aac', '.ogg', '.oga', '.opus', '.wav', '.webm', '.flac'])
 const DEFAULT_MIN_AUDIO_BYTES_TO_STRIP = 512 * 1024 // 512 KB
 
 const AUDIO_EXTENSION_MIME_FALLBACK = {
