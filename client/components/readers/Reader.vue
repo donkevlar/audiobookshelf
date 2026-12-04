@@ -164,6 +164,12 @@
           </div>
           <ui-toggle-btns v-model="ereaderSettings.readAlongHighlightColor" :items="highlightColorItems" @input="settingsUpdated" />
         </div>
+        <div class="flex items-center mb-4 pt-3 border-t border-white/10">
+          <div class="w-40">
+            <p class="text-base">Chapter Track:</p>
+          </div>
+          <ui-toggle-switch v-model="ereaderSettings.readAlongChapterTrack" @input="settingsUpdated" />
+        </div>
         <div class="flex items-center pt-3 border-t border-white/10">
           <div class="w-40">
             <p class="text-base">Speed Presets:</p>
@@ -206,6 +212,7 @@ export default {
         textStroke: 0,
         readAlongHighlight: true,
         readAlongHighlightColor: 'yellow',
+        readAlongChapterTrack: false,
         readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
       }
     }
