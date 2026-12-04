@@ -1,3 +1,4 @@
+/* global FormData, Blob, fetch, AbortSignal */
 const Path = require('path')
 const axios = require('axios')
 const fs = require('../libs/fsExtra')

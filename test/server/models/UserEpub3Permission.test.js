@@ -2,6 +2,27 @@ const { expect } = require('chai')
 const User = require('../../../server/models/User')
 const LibraryItemController = require('../../../server/controllers/LibraryItemController')
 
+/**
+ * Create a lightweight User instance that works both when Sequelize has initialized
+ * User.prototype attribute getters/setters (full suite) and when run standalone.
+ */
+function makeUser(props) {
+  const user = Object.create(User.prototype)
+  user.dataValues = { ...props }
+  user._previousDataValues = {}
+  user._changed = new Set()
+  user._options = {}
+  for (const [key, value] of Object.entries(props)) {
+    Object.defineProperty(user, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    })
+  }
+  return user
+}
+
 describe('User epub3ReadAlong permission', () => {
   it('includes epub3ReadAlong: true in default permissions for all user types', () => {
     for (const type of ['root', 'admin', 'user', 'guest']) {
@@ -15,47 +36,52 @@ describe('User epub3ReadAlong permission', () => {
   })
 
   it('defaults canAccessEpub3ReadAlong to true for legacy users without the key', () => {
-    const user = Object.create(User.prototype)
-    user.type = 'user'
-    user.isActive = true
-    user.permissions = { download: true }
+    const user = makeUser({
+      type: 'user',
+      isActive: true,
+      permissions: { download: true }
+    })
     expect(user.canAccessEpub3ReadAlong).to.equal(true)
   })
 
   it('denies canAccessEpub3ReadAlong when explicitly set to false for non-root users', () => {
-    const user = Object.create(User.prototype)
-    user.type = 'user'
-    user.isActive = true
-    user.permissions = { download: true, epub3ReadAlong: false }
+    const user = makeUser({
+      type: 'user',
+      isActive: true,
+      permissions: { download: true, epub3ReadAlong: false }
+    })
     expect(user.canAccessEpub3ReadAlong).to.equal(false)
   })
 
   it('allows root user even if epub3ReadAlong is false, and denies inactive users', () => {
-    const rootUser = Object.create(User.prototype)
-    rootUser.type = 'root'
-    rootUser.isActive = true
-    rootUser.permissions = { epub3ReadAlong: false }
+    const rootUser = makeUser({
+      type: 'root',
+      isActive: true,
+      permissions: { epub3ReadAlong: false }
+    })
     expect(rootUser.canAccessEpub3ReadAlong).to.equal(true)
 
-    const inactiveUser = Object.create(User.prototype)
-    inactiveUser.type = 'user'
-    inactiveUser.isActive = false
-    inactiveUser.permissions = { epub3ReadAlong: true }
+    const inactiveUser = makeUser({
+      type: 'user',
+      isActive: false,
+      permissions: { epub3ReadAlong: true }
+    })
     expect(inactiveUser.canAccessEpub3ReadAlong).to.equal(false)
   })
 
   it('serializes normalized epub3ReadAlong boolean in toOldJSONForBrowser()', () => {
-    const legacyUser = Object.create(User.prototype)
-    legacyUser.id = 'u1'
-    legacyUser.username = 'legacy'
-    legacyUser.email = null
-    legacyUser.type = 'user'
-    legacyUser.token = 'tok'
-    legacyUser.isActive = true
-    legacyUser.isLocked = false
-    legacyUser.createdAt = new Date(1000)
-    legacyUser.permissions = { download: true }
-    legacyUser.extraData = {}
+    const legacyUser = makeUser({
+      id: 'u1',
+      username: 'legacy',
+      email: null,
+      type: 'user',
+      token: 'tok',
+      isActive: true,
+      isLocked: false,
+      createdAt: new Date(1000),
+      permissions: { download: true },
+      extraData: {}
+    })
 
     const json1 = legacyUser.toOldJSONForBrowser()
     expect(json1.permissions.epub3ReadAlong).to.equal(true)
@@ -81,11 +107,12 @@ describe('User epub3ReadAlong permission', () => {
       return res
     }
 
-    const deniedUser = Object.create(User.prototype)
-    deniedUser.username = 'restricted'
-    deniedUser.type = 'user'
-    deniedUser.isActive = true
-    deniedUser.permissions = { epub3ReadAlong: false }
+    const deniedUser = makeUser({
+      username: 'restricted',
+      type: 'user',
+      isActive: true,
+      permissions: { epub3ReadAlong: false }
+    })
 
     const req = {
       user: deniedUser,

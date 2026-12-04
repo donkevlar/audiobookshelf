@@ -1,3 +1,4 @@
+/* global FormData */
 const { expect } = require('chai')
 const sinon = require('sinon')
 const axios = require('axios')
