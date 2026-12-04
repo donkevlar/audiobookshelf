@@ -13,6 +13,7 @@ const zipHelpers = require('../utils/zipHelpers')
 const { reqSupportsWebp, clampPositiveInt } = require('../utils/index')
 const { ScanResult, AudioMimeType } = require('../utils/constants')
 const { getAudioMimeTypeFromExtname, encodeUriPath } = require('../utils/fileUtils')
+const { streamAudioFile } = require('../utils/audioStreamHelper')
 const LibraryItemScanner = require('../scanner/LibraryItemScanner')
 const Epub3Scanner = require('../scanner/Epub3Scanner')
 const AudioFileScanner = require('../scanner/AudioFileScanner')
@@ -1002,7 +1003,7 @@ class LibraryItemController {
     // Express does not set the correct mimetype for m4b files so use our defined mimetypes if available
     const audioMimeType = getAudioMimeTypeFromExtname(Path.extname(libraryFile.metadata.path))
     if (audioMimeType) {
-      res.setHeader('Content-Type', audioMimeType)
+      return streamAudioFile(req, res, libraryFile.metadata.path, { mimeType: audioMimeType })
     }
     res.sendFile(libraryFile.metadata.path)
   }
@@ -1444,16 +1445,7 @@ class LibraryItemController {
         CacheManager.pruneEpub3AudioCache(cacheRoot).catch(() => {})
       }
 
-      if (track.mimeType) {
-        res.setHeader('Content-Type', track.mimeType)
-      }
-      if (global.XAccel) {
-        const encodedURI = encodeUriPath(global.XAccel + cachedTrackPath)
-        Logger.debug(`Use X-Accel to serve static EPUB3 audio track ${encodedURI}`)
-        return res.status(204).header({ 'X-Accel-Redirect': encodedURI }).send()
-      }
-
-      await new Promise((resolve, reject) => res.sendFile(cachedTrackPath, (error) => (error ? reject(error) : resolve())))
+      await streamAudioFile(req, res, cachedTrackPath, { mimeType: track.mimeType || null })
     } catch (error) {
       Logger.error(`[LibraryItemController] Failed to stream EPUB3 audio track ${trackIndex} for item "${req.libraryItem.id}"`, error)
       LibraryItemController.handleDownloadError(error, res)

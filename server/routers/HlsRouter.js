@@ -5,7 +5,7 @@ const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 
 const fs = require('../libs/fsExtra')
-
+const { isClientAbortError } = require('../utils/audioStreamHelper')
 
 class HlsRouter {
   constructor(auth, playbackSessionManager) {
@@ -31,9 +31,9 @@ class HlsRouter {
    * Ensure filepath is inside streamDir
    * Used to prevent arbitrary file reads
    * @see https://nodejs.org/api/path.html#pathrelativefrom-to
-   * 
-   * @param {string} streamDir 
-   * @param {string} filepath 
+   *
+   * @param {string} streamDir
+   * @param {string} filepath
    * @returns {boolean}
    */
   validateStreamFilePath(streamDir, filepath) {
@@ -42,11 +42,50 @@ class HlsRouter {
   }
 
   /**
+   * Wait briefly for an upcoming HLS segment that FFmpeg is actively transcoding
+   * so clients do not receive premature 404s during startup or seeks.
+   *
+   * @param {express.Request} req
+   * @param {import('../objects/Stream')} stream
+   * @param {string} fullFilePath
+   * @param {number} segNum
+   * @param {number} [timeoutMs=4000]
+   * @returns {Promise<boolean>}
+   */
+  async waitForSegment(req, stream, fullFilePath, segNum, timeoutMs = 4000) {
+    if (typeof stream.isSegmentPending !== 'function' || !stream.isSegmentPending(segNum)) {
+      return false
+    }
+
+    let aborted = false
+    const onClose = () => {
+      aborted = true
+    }
+    req.once('close', onClose)
+
+    const deadline = Date.now() + timeoutMs
+    try {
+      while (!aborted && Date.now() < deadline) {
+        if (await fs.pathExists(fullFilePath)) {
+          return true
+        }
+        if (!stream.isSegmentPending(segNum)) {
+          return await fs.pathExists(fullFilePath)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      return !aborted && (await fs.pathExists(fullFilePath))
+    } finally {
+      req.removeListener('close', onClose)
+    }
+  }
+
+  /**
    * GET /hls/:stream/:file
    * File must have extname .ts or .m3u8
-   * 
-   * @param {express.Request} req 
-   * @param {express.Response} res 
+   *
+   * @param {express.Request} req
+   * @param {express.Response} res
    */
   async streamFileRequest(req, res) {
     const streamId = req.params.stream
@@ -71,7 +110,14 @@ class HlsRouter {
       return res.sendStatus(400)
     }
 
-    if (!(await fs.pathExists(fullFilePath))) {
+    let exists = await fs.pathExists(fullFilePath)
+    if (!exists && fileExt === '.ts') {
+      const segNum = this.parseSegmentFilename(req.params.file)
+      exists = await this.waitForSegment(req, stream, fullFilePath, segNum)
+    }
+
+    if (!exists) {
+      if (res.writableEnded || req.aborted) return
       Logger.warn('File path does not exist', fullFilePath)
 
       if (fileExt === '.ts') {
@@ -94,7 +140,25 @@ class HlsRouter {
       return res.sendStatus(404)
     }
 
-    res.sendFile(fullFilePath)
+    if (res.writableEnded || req.aborted) return
+
+    res.setHeader('X-Accel-Buffering', 'no')
+    if (fileExt === '.ts') {
+      res.setHeader('Content-Type', 'video/mp2t')
+      res.setHeader('Cache-Control', 'private, max-age=3600')
+    } else {
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl')
+      res.setHeader('Cache-Control', 'no-cache')
+    }
+
+    res.sendFile(fullFilePath, { cacheControl: false }, (error) => {
+      if (error && !isClientAbortError(error)) {
+        Logger.error(`[HlsRouter] Failed to send HLS file "${fullFilePath}"`, error)
+        if (!res.headersSent) {
+          res.sendStatus(error.code === 'ENOENT' ? 404 : 500)
+        }
+      }
+    })
   }
 }
 module.exports = HlsRouter

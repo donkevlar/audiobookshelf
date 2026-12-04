@@ -4,6 +4,7 @@ const Logger = require('../Logger')
 const Database = require('../Database')
 const { toNumber, isUUID } = require('../utils/index')
 const { getAudioMimeTypeFromExtname, encodeUriPath } = require('../utils/fileUtils')
+const { streamAudioFile } = require('../utils/audioStreamHelper')
 const { PlayMethod } = require('../utils/constants')
 
 const ShareManager = require('../managers/ShareManager')
@@ -312,21 +313,9 @@ class SessionController {
       return res.sendStatus(500)
     }
 
-    const user = await Database.userModel.getUserById(playbackSession.userId)
-    Logger.debug(`[SessionController] Serving audio track ${audioTrack.index} for session "${req.params.id}" belonging to user "${user.username}"`)
+    Logger.debug(`[SessionController] Serving audio track ${audioTrack.index} for session "${req.params.id}" (userId=${playbackSession.userId})`)
 
-    if (global.XAccel) {
-      const encodedURI = encodeUriPath(global.XAccel + audioTrack.metadata.path)
-      Logger.debug(`Use X-Accel to serve static file ${encodedURI}`)
-      return res.status(204).header({ 'X-Accel-Redirect': encodedURI }).send()
-    }
-
-    // Express does not set the correct mimetype for m4b files so use our defined mimetypes if available
-    const audioMimeType = getAudioMimeTypeFromExtname(Path.extname(audioTrack.metadata.path))
-    if (audioMimeType) {
-      res.setHeader('Content-Type', audioMimeType)
-    }
-    res.sendFile(audioTrack.metadata.path)
+    await streamAudioFile(req, res, audioTrack.metadata.path)
   }
 
   /**

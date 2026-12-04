@@ -168,7 +168,7 @@ class Stream extends EventEmitter {
         return
       }
 
-      if (this.segmentsCreated.size > 6 && !this.isClientInitialized) {
+      if (this.segmentsCreated.size >= 2 && !this.isClientInitialized) {
         this.isClientInitialized = true
         Logger.info(`[STREAM] ${this.id} notifying client that stream is ready`)
         this.clientEmit('stream_open', this.toJSON())
@@ -215,20 +215,41 @@ class Stream extends EventEmitter {
     }
   }
 
+  /**
+   * Check whether a requested HLS segment number is actively being generated ahead of playback
+   * so HlsRouter can wait briefly instead of returning an immediate 404.
+   *
+   * @param {number} segNum
+   * @returns {boolean}
+   */
+  isSegmentPending(segNum) {
+    if (!Number.isInteger(segNum) || segNum < 0) return false
+    if (this.isTranscodeComplete || this.isResetting || !this.ffmpeg) return false
+    if (segNum < this.segmentStartNumber) return false
+    const frontier = Math.max(this.furthestSegmentCreated, this.segmentStartNumber)
+    return segNum <= frontier + 10
+  }
+
   startLoop() {
     this.clientEmit('stream_progress', { stream: this.id, chunks: [], numSegments: 0, percent: '0%' })
 
+    clearTimeout(this.loop)
     clearInterval(this.loop)
-    var intervalId = setInterval(() => {
-      if (!this.isTranscodeComplete) {
-        this.checkFiles()
-      } else {
-        Logger.info(`[Stream] ${this.mediaTitle} sending stream_ready`)
-        this.clientEmit('stream_ready')
-        clearInterval(intervalId)
-      }
-    }, 2000)
-    this.loop = intervalId
+    const scheduleNext = () => {
+      const intervalMs = this.isClientInitialized ? 2000 : 500
+      this.loop = setTimeout(async () => {
+        if (!this.isTranscodeComplete) {
+          await this.checkFiles()
+          if (!this.isTranscodeComplete && this.ffmpeg) {
+            scheduleNext()
+          }
+        } else {
+          Logger.info(`[Stream] ${this.mediaTitle} sending stream_ready`)
+          this.clientEmit('stream_ready')
+        }
+      }, intervalMs)
+    }
+    scheduleNext()
   }
 
   async start() {
@@ -283,7 +304,7 @@ class Stream extends EventEmitter {
     }
 
     this.ffmpeg.addOption(codecOptions)
-    const hlsOptions = ['-f hls', '-copyts', '-avoid_negative_ts make_non_negative', '-max_delay 5000000', '-max_muxing_queue_size 2048', `-hls_time 6`, `-hls_segment_type ${this.hlsSegmentType}`, `-start_number ${this.segmentStartNumber}`, '-hls_playlist_type vod', '-hls_list_size 0', '-hls_allow_cache 0']
+    const hlsOptions = ['-f hls', '-copyts', '-avoid_negative_ts make_non_negative', '-max_delay 5000000', '-max_muxing_queue_size 2048', `-hls_time 6`, `-hls_segment_type ${this.hlsSegmentType}`, `-start_number ${this.segmentStartNumber}`, '-hls_playlist_type vod', '-hls_list_size 0', '-hls_allow_cache 0', '-hls_flags temp_file']
     this.ffmpeg.addOption(hlsOptions)
     if (this.hlsSegmentType === 'fmp4') {
       this.ffmpeg.addOption('-strict -2')
@@ -320,7 +341,7 @@ class Stream extends EventEmitter {
         // This is an intentional SIGKILL
         Logger.info('[FFMPEG] Transcode Killed')
         this.ffmpeg = null
-        clearInterval(this.loop)
+        clearTimeout(this.loop)
       } else {
         Logger.error('Ffmpeg Err', '"' + err.message + '"')
 
@@ -349,14 +370,14 @@ class Stream extends EventEmitter {
       }
       this.isTranscodeComplete = true
       this.ffmpeg = null
-      clearInterval(this.loop)
+      clearTimeout(this.loop)
     })
 
     this.ffmpeg.run()
   }
 
   async close(errorMessage = null) {
-    clearInterval(this.loop)
+    clearTimeout(this.loop)
 
     Logger.info('Closing Stream', this.id)
     if (this.ffmpeg) {
@@ -379,16 +400,16 @@ class Stream extends EventEmitter {
   }
 
   cancelTranscode() {
-    clearInterval(this.loop)
+    clearTimeout(this.loop)
     if (this.ffmpeg) {
       this.ffmpeg.kill('SIGKILL')
     }
   }
 
   async waitCancelTranscode() {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 200; i++) {
       if (!this.ffmpeg) return true
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
     Logger.error('[STREAM] Transcode never closed...')
     return false

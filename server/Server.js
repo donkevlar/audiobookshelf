@@ -338,6 +338,11 @@ class Server {
     app.disable('x-powered-by')
 
     this.server = http.createServer(app)
+    // Keep TCP connections alive longer than typical reverse-proxy idle timeouts (60s)
+    // so audiobook Range requests reuse sockets without repeated TCP/TLS handshakes.
+    this.server.keepAliveTimeout = 65000
+    this.server.headersTimeout = 66000
+    this.server.requestTimeout = 0
 
     router.use(express.urlencoded({ extended: true, limit: '5mb' }))
 

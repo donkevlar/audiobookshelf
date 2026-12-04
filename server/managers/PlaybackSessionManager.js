@@ -371,16 +371,23 @@ class PlaybackSessionManager {
    * @returns {Promise<boolean>}
    */
   async syncSession(user, session, syncData) {
-    // TODO: Combine libraryItem query with library query
-    const libraryItem = await Database.libraryItemModel.getExpandedById(session.libraryItemId)
-    if (!libraryItem) {
-      Logger.error(`[PlaybackSessionManager] syncSession Library Item not found "${session.libraryItemId}"`)
-      return false
+    let libraryId = session.libraryId
+    let libraryItemId = session.libraryItemId
+    if (!libraryId || !libraryItemId) {
+      const libraryItem = await Database.libraryItemModel.getExpandedById(session.libraryItemId)
+      if (!libraryItem) {
+        Logger.error(`[PlaybackSessionManager] syncSession Library Item not found "${session.libraryItemId}"`)
+        return false
+      }
+      libraryId = libraryItem.libraryId
+      libraryItemId = libraryItem.id
     }
 
-    const library = await Database.libraryModel.findByPk(libraryItem.libraryId)
+    const library = await Database.libraryModel.findByPk(libraryId, {
+      attributes: ['id', 'mediaType', 'settings']
+    })
     if (!library) {
-      Logger.error(`[PlaybackSessionManager] syncSession Library not found "${libraryItem.libraryId}"`)
+      Logger.error(`[PlaybackSessionManager] syncSession Library not found "${libraryId}"`)
       return false
     }
 
@@ -389,7 +396,7 @@ class PlaybackSessionManager {
     Logger.debug(`[PlaybackSessionManager] syncSession "${session.id}" (Device: ${session.deviceDescription}) | Total Time Listened: ${session.timeListening}`)
 
     const updateResponse = await user.createUpdateMediaProgressFromPayload({
-      libraryItemId: libraryItem.id,
+      libraryItemId,
       episodeId: session.episodeId,
       // duration no longer required (v2.15.1) but used if available
       duration: syncData.duration || session.duration || 0,
