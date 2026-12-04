@@ -1,14 +1,14 @@
 <br />
 <div align="center">
-   <img alt="Audiobookshelf Banner" src="https://github.com/advplyr/audiobookshelf/raw/master/images/banner.svg" width="600">
+   <img alt="Audiobookshelf Plus Banner" src="./images/banner.svg" width="640">
 
   <p align="center">
     <br />
     <a href="https://audiobookshelf.org/docs">Documentation</a>
     ·
-    <a href="https://audiobookshelf.org/support">Support</a>
+    <a href="https://github.com/donkevlar/audiobookshelf-app">Mobile App</a>
     ·
-    <a href="https://audiobooks.dev/">Demo</a>
+    <a href="https://github.com/donkevlar/Unraid-Docker-Templates/blob/master/audiobookshelf-plus.xml">Unraid Template</a>
   </p>
 </div>
 

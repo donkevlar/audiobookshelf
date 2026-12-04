@@ -6,16 +6,21 @@
    id="Layer_1"
    x="0px"
    y="0px"
-   viewBox="0 0 7501.0735 1237.1999"
+   viewBox="0 0 8650 1237.2"
    xml:space="preserve"
-   width="7501.0737"
+   width="8650"
    height="1237.2"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg"
    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
    xmlns:cc="http://creativecommons.org/ns#"
    xmlns:dc="http://purl.org/dc/elements/1.1/"><defs
-   id="defs104" />
+   id="defs104">
+   <linearGradient id="PLUS_GRAD" x1="0%" y1="0%" x2="100%" y2="100%">
+     <stop offset="0%" style="stop-color:#1AD691" />
+     <stop offset="100%" style="stop-color:#0FA96E" />
+   </linearGradient>
+</defs>
 <style
    type="text/css"
    id="style70">
@@ -91,13 +96,19 @@
    class="st0"
    d="m 327.1,984.7 h 580.5 c 18,0 32.6,14.6 32.6,32.6 v 0 c 0,18 -14.6,32.6 -32.6,32.6 H 327.1 c -18,0 -32.6,-14.6 -32.6,-32.6 v 0 c 0,-18 14.6,-32.6 32.6,-32.6 z"
    id="path93" />
+		<g id="PlusBadge">
+			<circle class="st0" cx="988" cy="248" r="228" />
+			<circle fill="url(#PLUS_GRAD)" cx="988" cy="248" r="196" />
+			<rect class="st0" x="955" y="132" width="66" height="232" rx="33" ry="33" />
+			<rect class="st0" x="872" y="215" width="232" height="66" rx="33" ry="33" />
+		</g>
 	</g>
 	<g
    id="Layer_6">
 		<text
    transform="translate(1492.27,735.42)"
    class="st2 st3 st4"
-   id="text96">audiobookshelf</text>
+   id="text96">audiobookshelf <tspan fill="#1AD691">plus</tspan></text>
 		<text
    id="self-hosted_audiobook_and_podcast_server"
    transform="translate(1492.27,1103.6899)"
