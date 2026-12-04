@@ -12,6 +12,7 @@ const libraryFilters = require('../utils/queries/libraryFilters')
 const TaskManager = require('../managers/TaskManager')
 const LibraryItemScanner = require('./LibraryItemScanner')
 const Epub3Scanner = require('./Epub3Scanner')
+const NotificationManager = require('../managers/NotificationManager')
 const LibraryScan = require('./LibraryScan')
 const LibraryItemScanData = require('./LibraryItemScanData')
 const Task = require('../objects/Task')
@@ -273,6 +274,9 @@ class LibraryScanner {
           newLibraryItems.push(newLibraryItem)
 
           libraryScan.resultsAdded++
+          if (newLibraryItem.isBook && libraryItemDataFound.length <= 25) {
+            NotificationManager.onBookAdded(newLibraryItem).catch(() => {})
+          }
         }
         libraryScan.failureItem = null
 
@@ -686,6 +690,9 @@ class LibraryScanner {
       }
       if (newLibraryItem) {
         SocketAuthority.libraryItemEmitter('item_added', newLibraryItem)
+        if (newLibraryItem.isBook) {
+          NotificationManager.onBookAdded(newLibraryItem).catch(() => {})
+        }
       }
       itemGroupingResults[itemDir] = newLibraryItem ? ScanResult.ADDED : ScanResult.NOTHING
     }

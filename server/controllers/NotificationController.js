@@ -120,7 +120,9 @@ class NotificationController {
    * @param {Response} res
    */
   async sendNotificationTest(req, res) {
-    if (!Database.notificationSettings.isUseable) return res.status(400).send('Apprise is not configured')
+    if (!Database.notificationSettings.isNotificationDeliverable(req.notification)) {
+      return res.status(400).send(req.notification.deliveryType === 'apprise' ? 'Apprise is not configured' : 'Webhook URL is required')
+    }
 
     const success = await NotificationManager.sendTestNotification(req.notification)
     if (success) res.sendStatus(200)

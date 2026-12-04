@@ -15,6 +15,7 @@ const { PlayMethod } = require('../utils/constants')
 const PlaybackSession = require('../objects/PlaybackSession')
 const DeviceInfo = require('../objects/DeviceInfo')
 const Stream = require('../objects/Stream')
+const NotificationManager = require('./NotificationManager')
 
 class PlaybackSessionManager {
   constructor() {
@@ -359,6 +360,9 @@ class PlaybackSessionManager {
 
     this.sessions.push(newPlaybackSession)
     SocketAuthority.adminEmitter('user_stream_update', user.toJSONForPublic(this.sessions))
+    if (libraryItem.isBook) {
+      NotificationManager.onBookStarted(user, libraryItem, deviceInfo).catch(() => {})
+    }
 
     return newPlaybackSession
   }

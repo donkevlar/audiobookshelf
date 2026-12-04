@@ -2,7 +2,9 @@
   <div>
     <app-settings-content :header-text="$strings.HeaderAppriseNotificationSettings" :description="$strings.MessageAppriseDescription">
       <form @submit.prevent="submitForm">
-        <ui-text-input-with-label ref="apiUrlInput" v-model="appriseApiUrl" :disabled="savingSettings" label="Apprise API Url" class="mb-2" />
+        <ui-text-input-with-label ref="publicUrlInput" v-model="publicUrl" :disabled="savingSettings" label="Public Server URL (for Discord / Webhook links & cover art)" placeholder="https://books.example.com" class="mb-3" />
+
+        <ui-text-input-with-label ref="apiUrlInput" v-model="appriseApiUrl" :disabled="savingSettings" label="Apprise API Url (optional — not needed for direct Discord / Webhook notifications)" class="mb-2" />
 
         <div class="flex items-center py-2">
           <ui-text-input ref="maxNotificationQueueInput" type="number" v-model="maxNotificationQueue" no-spinner :disabled="savingSettings" :padding-x="1" text-center class="w-10" />
@@ -55,6 +57,7 @@ export default {
     return {
       loading: false,
       savingSettings: false,
+      publicUrl: null,
       appriseApiUrl: null,
       maxNotificationQueue: 0,
       maxFailedAttempts: 0,
@@ -80,16 +83,25 @@ export default {
       this.selectedNotification = null
       this.showEditModal = true
     },
-    validateAppriseApiUrl() {
+    validateOptionalUrl(rawUrl, label) {
+      if (!rawUrl || !rawUrl.trim()) return true
       try {
-        return new URL(this.appriseApiUrl)
+        const parsed = new URL(rawUrl.trim())
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          this.$toast.error(`${label} must start with http:// or https://`)
+          return false
+        }
+        return true
       } catch (error) {
         console.log('URL error', error)
-        this.$toast.error(error.message)
+        this.$toast.error(`${label}: ${error.message}`)
         return false
       }
     },
     validateForm() {
+      if (this.$refs.publicUrlInput) {
+        this.$refs.publicUrlInput.blur()
+      }
       if (this.$refs.apiUrlInput) {
         this.$refs.apiUrlInput.blur()
       }
@@ -100,7 +112,11 @@ export default {
         this.$refs.maxFailedAttemptsInput.blur()
       }
 
-      if (!this.validateAppriseApiUrl()) {
+      if (!this.validateOptionalUrl(this.publicUrl, 'Public Server URL')) {
+        return false
+      }
+
+      if (!this.validateOptionalUrl(this.appriseApiUrl, 'Apprise API URL')) {
         return false
       }
 
@@ -120,7 +136,8 @@ export default {
       if (!this.validateForm()) return
 
       const updatePayload = {
-        appriseApiUrl: this.appriseApiUrl || null,
+        publicUrl: this.publicUrl ? this.publicUrl.trim() : null,
+        appriseApiUrl: this.appriseApiUrl ? this.appriseApiUrl.trim() : null,
         maxNotificationQueue: Number(this.maxNotificationQueue),
         maxFailedAttempts: Number(this.maxFailedAttempts)
       }
@@ -154,6 +171,7 @@ export default {
     },
     setNotificationSettings(notificationSettings) {
       this.notificationSettings = notificationSettings
+      this.publicUrl = notificationSettings.publicUrl || null
       this.appriseApiUrl = notificationSettings.appriseApiUrl
       this.maxNotificationQueue = notificationSettings.maxNotificationQueue
       this.maxFailedAttempts = notificationSettings.maxFailedAttempts

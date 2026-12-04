@@ -1,7 +1,12 @@
 <template>
   <div class="w-full border border-white/10 rounded-xl p-4 my-2" :class="notification.enabled ? 'bg-primary/25' : 'bg-error/5'">
     <div class="flex flex-wrap items-center">
-      <p class="text-base md:text-lg font-semibold pr-4">{{ eventName }}</p>
+      <p class="text-base md:text-lg font-semibold pr-3">{{ eventName }}</p>
+      <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-white/10 text-gray-200 mr-2">
+        <span v-if="deliveryType === 'discord'" class="w-2.5 h-2.5 rounded-full inline-block" :style="{ backgroundColor: notification.embedColor || '#E67E22' }" />
+        {{ deliveryTypeLabel }}
+      </span>
+      <span v-if="libraryName" class="px-2 py-0.5 rounded-full text-xs bg-white/5 text-gray-300 border border-white/10 mr-2">{{ libraryName }}</span>
       <div class="grow" />
 
       <ui-btn v-if="eventName === 'onTest' && notification.enabled" :loading="testing" small class="mr-2" @click.stop="fireTestEventAndSucceed">{{ this.$strings.ButtonFireOnTest }}</ui-btn>
@@ -41,6 +46,19 @@ export default {
   computed: {
     eventName() {
       return this.notification ? this.notification.eventName : null
+    },
+    deliveryType() {
+      return this.notification?.deliveryType || 'apprise'
+    },
+    deliveryTypeLabel() {
+      if (this.deliveryType === 'discord') return 'Discord Card'
+      if (this.deliveryType === 'webhook') return 'JSON Webhook'
+      return 'Apprise'
+    },
+    libraryName() {
+      if (!this.notification?.libraryId) return null
+      const libs = this.$store.state.libraries?.libraries || []
+      return libs.find((l) => l.id === this.notification.libraryId)?.name || null
     },
     lastFiredAt() {
       return this.notification ? this.notification.lastFiredAt : null

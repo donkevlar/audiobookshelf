@@ -2,11 +2,25 @@ const Logger = require('../../Logger')
 const Notification = require('../Notification')
 const { isNullOrNaN } = require('../../utils')
 
+function normalizePublicUrl(raw) {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (!trimmed) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return trimmed
+  } catch {
+    return null
+  }
+}
+
 class NotificationSettings {
   constructor(settings = null) {
     this.id = 'notification-settings'
     this.appriseType = 'api'
     this.appriseApiUrl = null
+    this.publicUrl = null
     this.notifications = []
     this.maxFailedAttempts = 5
     this.maxNotificationQueue = 20 // once reached events will be ignored
@@ -20,6 +34,7 @@ class NotificationSettings {
   construct(settings) {
     this.appriseType = settings.appriseType
     this.appriseApiUrl = settings.appriseApiUrl || null
+    this.publicUrl = normalizePublicUrl(settings.publicUrl)
     this.notifications = (settings.notifications || []).map((n) => new Notification(n))
     this.maxFailedAttempts = settings.maxFailedAttempts || 5
     this.maxNotificationQueue = settings.maxNotificationQueue || 20
@@ -31,6 +46,7 @@ class NotificationSettings {
       id: this.id,
       appriseType: this.appriseType,
       appriseApiUrl: this.appriseApiUrl,
+      publicUrl: this.publicUrl,
       notifications: this.notifications.map((n) => n.toJSON()),
       maxFailedAttempts: this.maxFailedAttempts,
       maxNotificationQueue: this.maxNotificationQueue,
@@ -39,23 +55,45 @@ class NotificationSettings {
   }
 
   get isUseable() {
+    if (this.appriseApiUrl) return true
+    return this.notifications.some((n) => n.enabled && (n.deliveryType === 'discord' || n.deliveryType === 'webhook'))
+  }
+
+  /**
+   * Check whether an individual notification has a valid delivery transport configured.
+   *
+   * @param {Notification} notification
+   * @returns {boolean}
+   */
+  isNotificationDeliverable(notification) {
+    if (!notification || !notification.urls?.length) return false
+    if (notification.deliveryType === 'discord' || notification.deliveryType === 'webhook') {
+      return true
+    }
     return !!this.appriseApiUrl
   }
 
   /**
    * @param {string} eventName
+   * @param {string|null} [libraryId=null]
    * @returns {boolean} - TRUE if there are active notifications for the event
    */
-  getHasActiveNotificationsForEvent(eventName) {
-    return this.notifications.some((n) => n.eventName === eventName && n.enabled)
+  getHasActiveNotificationsForEvent(eventName, libraryId = null) {
+    return this.getActiveNotificationsForEvent(eventName, libraryId).length > 0
   }
 
   /**
    * @param {string} eventName
+   * @param {string|null} [libraryId=null]
    * @returns {Notification[]}
    */
-  getActiveNotificationsForEvent(eventName) {
-    return this.notifications.filter((n) => n.eventName === eventName && n.enabled)
+  getActiveNotificationsForEvent(eventName, libraryId = null) {
+    return this.notifications.filter((n) => {
+      if (n.eventName !== eventName || !n.enabled) return false
+      if (!this.isNotificationDeliverable(n)) return false
+      if (n.libraryId && libraryId && n.libraryId !== libraryId) return false
+      return true
+    })
   }
 
   getNotification(id) {
@@ -74,9 +112,17 @@ class NotificationSettings {
     if (!payload) return false
 
     var hasUpdates = false
-    if (payload.appriseApiUrl !== this.appriseApiUrl) {
+    if (payload.appriseApiUrl !== undefined && payload.appriseApiUrl !== this.appriseApiUrl) {
       this.appriseApiUrl = payload.appriseApiUrl || null
       hasUpdates = true
+    }
+
+    if (payload.publicUrl !== undefined) {
+      const normalizedPublicUrl = normalizePublicUrl(payload.publicUrl)
+      if (normalizedPublicUrl !== this.publicUrl) {
+        this.publicUrl = normalizedPublicUrl
+        hasUpdates = true
+      }
     }
 
     const _maxFailedAttempts = isNullOrNaN(payload.maxFailedAttempts) ? 5 : Number(payload.maxFailedAttempts)
@@ -96,7 +142,7 @@ class NotificationSettings {
 
   createNotification(payload) {
     if (!payload) return false
-    if (!payload.eventName || !payload.urls.length) return false
+    if (!payload.eventName || !payload.urls?.length) return false
 
     const notification = new Notification()
     notification.setData(payload)

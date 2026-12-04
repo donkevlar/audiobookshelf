@@ -4,14 +4,218 @@ const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
 const { notificationData } = require('../utils/notifications')
 
+const DEDUPE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+
+function formatDurationHuman(seconds) {
+  const totalSec = Math.max(0, Math.round(Number(seconds) || 0))
+  if (!totalSec) return ''
+  const hrs = Math.floor(totalSec / 3600)
+  const mins = Math.floor((totalSec % 3600) / 60)
+  if (hrs > 0) return `${hrs}h ${mins}m`
+  if (mins > 0) return `${mins}m`
+  return `${totalSec}s`
+}
+
 class NotificationManager {
   constructor() {
     this.sendingNotification = false
     this.notificationQueue = []
+    this.recentDeliveries = new Map()
   }
 
   getData() {
     return notificationData
+  }
+
+  getDeliveryContext() {
+    const publicUrl = Database.notificationSettings?.publicUrl || null
+    const branding = Database.serverSettings?.branding || {}
+    const serverTitle = branding.title || 'Audiobookshelf Plus'
+    let logoUrl = null
+    if (branding.logoUrl) {
+      if (/^https?:\/\//i.test(branding.logoUrl)) {
+        logoUrl = branding.logoUrl
+      } else if (publicUrl && branding.logoUrl.startsWith('/')) {
+        logoUrl = `${publicUrl}${branding.logoUrl}`
+      }
+    }
+    return {
+      serverTitle,
+      publicUrl,
+      logoUrl
+    }
+  }
+
+  buildItemUrls(libraryItemId) {
+    const publicUrl = Database.notificationSettings?.publicUrl || null
+    if (!publicUrl || !libraryItemId) {
+      return { itemUrl: '', coverUrl: '' }
+    }
+    return {
+      itemUrl: `${publicUrl}/item/${libraryItemId}`,
+      coverUrl: `${publicUrl}/api/items/${libraryItemId}/cover`
+    }
+  }
+
+  isDuplicateDelivery(notificationId, eventName, eventData) {
+    const itemId = eventData?.libraryItemId
+    if (!itemId) return false
+    const now = Date.now()
+    // Opportunistic cleanup
+    if (this.recentDeliveries.size > 500) {
+      for (const [key, exp] of this.recentDeliveries.entries()) {
+        if (exp <= now) this.recentDeliveries.delete(key)
+      }
+    }
+    const dedupeKey = `${notificationId}:${eventName}:${itemId}:${eventData?.userId || ''}`
+    const existingExp = this.recentDeliveries.get(dedupeKey)
+    if (existingExp && existingExp > now) {
+      return true
+    }
+    this.recentDeliveries.set(dedupeKey, now + DEDUPE_TTL_MS)
+    return false
+  }
+
+  /**
+   * Triggered when a new book is added to a library.
+   *
+   * @param {import('../models/LibraryItem')} libraryItem
+   */
+  async onBookAdded(libraryItem) {
+    if (!libraryItem?.isBook) return
+    if (!Database.notificationSettings?.isUseable) return
+    if (!Database.notificationSettings.getHasActiveNotificationsForEvent('onBookAdded', libraryItem.libraryId)) {
+      return
+    }
+
+    try {
+      const expanded = libraryItem.media?.authors ? libraryItem : await Database.libraryItemModel.getExpandedById(libraryItem.id)
+      if (!expanded?.isBook) return
+
+      const library = await Database.libraryModel.findByPk(expanded.libraryId, { attributes: ['id', 'name'] })
+      const book = expanded.media
+      const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id)
+
+      const seriesStr = (book.series || [])
+        .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
+        .filter(Boolean)
+        .join(', ')
+
+      const eventData = {
+        libraryItemId: expanded.id,
+        libraryId: expanded.libraryId,
+        libraryName: library?.name || 'Audiobooks',
+        bookTitle: book.title || 'Unknown Title',
+        bookSubtitle: book.subtitle || '',
+        bookAuthor: book.authorName || (book.authors || []).map((a) => a.name).join(', ') || 'Unknown Author',
+        bookNarrator: Array.isArray(book.narrators) ? book.narrators.join(', ') : '',
+        bookSeries: seriesStr,
+        bookDuration: formatDurationHuman(book.duration || expanded.extraData?.epub3File?.duration || 0),
+        bookPublishedYear: book.publishedYear || '',
+        bookGenres: Array.isArray(book.genres) ? book.genres.join(', ') : '',
+        mediaTags: Array.isArray(book.tags) ? book.tags.join(', ') : '',
+        bookDescription: book.description || '',
+        hasEpub3: expanded.extraData?.epub3File || book.ebookFile?.hasMediaOverlays ? 'Yes' : 'No',
+        addedAt: expanded.createdAt ? new Date(expanded.createdAt).toISOString() : new Date().toISOString(),
+        itemUrl,
+        coverUrl: book.coverPath ? coverUrl : ''
+      }
+      this.triggerNotification('onBookAdded', eventData)
+    } catch (error) {
+      Logger.error(`[NotificationManager] onBookAdded error for item "${libraryItem?.id}"`, error)
+    }
+  }
+
+  /**
+   * Triggered when a user transitions an audiobook to finished.
+   *
+   * @param {import('../models/User')} user
+   * @param {string} libraryItemId
+   * @param {import('../models/MediaProgress')} mediaProgress
+   */
+  async onBookFinished(user, libraryItemId, mediaProgress) {
+    if (!user || !libraryItemId) return
+    if (!Database.notificationSettings?.isUseable) return
+    if (!Database.notificationSettings.getHasActiveNotificationsForEvent('onBookFinished')) {
+      return
+    }
+
+    try {
+      const expanded = await Database.libraryItemModel.getExpandedById(libraryItemId)
+      if (!expanded?.isBook) return
+      if (!Database.notificationSettings.getHasActiveNotificationsForEvent('onBookFinished', expanded.libraryId)) {
+        return
+      }
+
+      const library = await Database.libraryModel.findByPk(expanded.libraryId, { attributes: ['id', 'name'] })
+      const book = expanded.media
+      const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id)
+      const seriesStr = (book.series || [])
+        .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
+        .filter(Boolean)
+        .join(', ')
+
+      const eventData = {
+        libraryItemId: expanded.id,
+        libraryId: expanded.libraryId,
+        libraryName: library?.name || 'Audiobooks',
+        bookTitle: book.title || 'Unknown Title',
+        bookAuthor: book.authorName || (book.authors || []).map((a) => a.name).join(', ') || 'Unknown Author',
+        bookSeries: seriesStr,
+        bookDuration: formatDurationHuman(book.duration || mediaProgress?.duration || 0),
+        username: user.username || 'Unknown User',
+        userId: user.id,
+        finishedAt: mediaProgress?.finishedAt ? new Date(mediaProgress.finishedAt).toISOString() : new Date().toISOString(),
+        itemUrl,
+        coverUrl: book.coverPath ? coverUrl : ''
+      }
+      this.triggerNotification('onBookFinished', eventData)
+    } catch (error) {
+      Logger.error(`[NotificationManager] onBookFinished error for item "${libraryItemId}"`, error)
+    }
+  }
+
+  /**
+   * Triggered when a user starts playing an audiobook session.
+   *
+   * @param {import('../models/User')} user
+   * @param {import('../models/LibraryItem')} libraryItem
+   * @param {import('../objects/DeviceInfo')} deviceInfo
+   */
+  async onBookStarted(user, libraryItem, deviceInfo) {
+    if (!user || !libraryItem?.isBook) return
+    if (!Database.notificationSettings?.isUseable) return
+    if (!Database.notificationSettings.getHasActiveNotificationsForEvent('onBookStarted', libraryItem.libraryId)) {
+      return
+    }
+
+    try {
+      const library = await Database.libraryModel.findByPk(libraryItem.libraryId, { attributes: ['id', 'name'] })
+      const book = libraryItem.media
+      const { itemUrl, coverUrl } = this.buildItemUrls(libraryItem.id)
+      const seriesStr = (book.series || [])
+        .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
+        .filter(Boolean)
+        .join(', ')
+
+      const eventData = {
+        libraryItemId: libraryItem.id,
+        libraryId: libraryItem.libraryId,
+        libraryName: library?.name || 'Audiobooks',
+        bookTitle: book.title || 'Unknown Title',
+        bookAuthor: book.authorName || (book.authors || []).map((a) => a.name).join(', ') || 'Unknown Author',
+        bookSeries: seriesStr,
+        bookDuration: formatDurationHuman(book.duration || 0),
+        username: user.username || 'Unknown User',
+        userId: user.id,
+        deviceDescription: deviceInfo?.deviceDescription || 'Unknown Device',
+        itemUrl,
+        coverUrl: book.coverPath ? coverUrl : ''
+      }
+      this.triggerNotification('onBookStarted', eventData)
+    } catch (error) {
+      Logger.error(`[NotificationManager] onBookStarted error for item "${libraryItem?.id}"`, error)
+    }
   }
 
   /**
@@ -22,13 +226,14 @@ class NotificationManager {
   async onPodcastEpisodeDownloaded(libraryItem, episode) {
     if (!Database.notificationSettings.isUseable) return
 
-    if (!Database.notificationSettings.getHasActiveNotificationsForEvent('onPodcastEpisodeDownloaded')) {
+    if (!Database.notificationSettings.getHasActiveNotificationsForEvent('onPodcastEpisodeDownloaded', libraryItem.libraryId)) {
       Logger.debug(`[NotificationManager] onPodcastEpisodeDownloaded: No active notifications`)
       return
     }
 
     Logger.debug(`[NotificationManager] onPodcastEpisodeDownloaded: Episode "${episode.title}" for podcast ${libraryItem.media.title}`)
     const library = await Database.libraryModel.findByPk(libraryItem.libraryId)
+    const { itemUrl, coverUrl } = this.buildItemUrls(libraryItem.id)
     const eventData = {
       libraryItemId: libraryItem.id,
       libraryId: libraryItem.libraryId,
@@ -41,7 +246,9 @@ class NotificationManager {
       episodeId: episode.id,
       episodeTitle: episode.title,
       episodeSubtitle: episode.subtitle || '',
-      episodeDescription: episode.description || ''
+      episodeDescription: episode.description || '',
+      itemUrl,
+      coverUrl: libraryItem.media.coverPath ? coverUrl : ''
     }
     this.triggerNotification('onPodcastEpisodeDownloaded', eventData)
   }
@@ -154,9 +361,13 @@ class NotificationManager {
     // Will queue the notification if sendingNotification and queue is not full
     if (!this.checkTriggerNotification(eventName, eventData)) return
 
-    const notifications = Database.notificationSettings.getActiveNotificationsForEvent(eventName)
+    const notifications = Database.notificationSettings.getActiveNotificationsForEvent(eventName, eventData?.libraryId || null)
     for (const notification of notifications) {
-      Logger.debug(`[NotificationManager] triggerNotification: Sending ${eventName} notification ${notification.id}`)
+      if (this.isDuplicateDelivery(notification.id, eventName, eventData)) {
+        Logger.debug(`[NotificationManager] Skipping duplicate ${eventName} notification ${notification.id}`)
+        continue
+      }
+      Logger.debug(`[NotificationManager] triggerNotification: Sending ${eventName} (${notification.deliveryType}) notification ${notification.id}`)
       const success = intentionallyFail ? false : await this.sendNotification(notification, eventData)
 
       notification.updateNotificationFired(success)
@@ -210,16 +421,57 @@ class NotificationManager {
   }
 
   sendTestNotification(notification) {
-    const eventData = notificationData.events.find((e) => e.name === notification.eventName)
-    if (!eventData) {
+    const eventDef = notificationData.events.find((e) => e.name === notification.eventName)
+    if (!eventDef) {
       Logger.error(`[NotificationManager] sendTestNotification: Event not found ${notification.eventName}`)
       return false
     }
 
-    return this.sendNotification(notification, eventData.testData)
+    const context = this.getDeliveryContext()
+    const testData = {
+      ...eventDef.testData
+    }
+    if (context.publicUrl && !testData.itemUrl) {
+      testData.itemUrl = context.publicUrl
+    }
+    return this.sendNotification(notification, testData)
+  }
+
+  async postDirectWebhookUrls(notification, payload) {
+    if (!Array.isArray(notification.urls) || !notification.urls.length) return false
+    let allSucceeded = true
+    for (const rawUrl of notification.urls) {
+      const targetUrl = typeof rawUrl === 'string' ? rawUrl.trim() : ''
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        Logger.error(`[NotificationManager] Invalid webhook URL for ${notification.eventName}/${notification.id}: "${targetUrl}"`)
+        allSucceeded = false
+        continue
+      }
+      try {
+        const response = await axios.post(targetUrl, payload, {
+          timeout: 10000,
+          headers: { 'Content-Type': 'application/json' }
+        })
+        Logger.debug(`[NotificationManager] Webhook ${notification.deliveryType} ${notification.eventName}/${notification.id} status=${response.status}`)
+      } catch (error) {
+        Logger.error(`[NotificationManager] Webhook ${notification.deliveryType} ${notification.eventName}/${notification.id} failed`, error?.response?.data || error.message)
+        allSucceeded = false
+      }
+    }
+    return allSucceeded
   }
 
   sendNotification(notification, eventData) {
+    if (notification.deliveryType === 'discord') {
+      const payload = notification.getDiscordPayload(eventData, this.getDeliveryContext())
+      return this.postDirectWebhookUrls(notification, payload)
+    }
+
+    if (notification.deliveryType === 'webhook') {
+      const payload = notification.getWebhookPayload(eventData, this.getDeliveryContext())
+      return this.postDirectWebhookUrls(notification, payload)
+    }
+
     const payload = notification.getApprisePayload(eventData)
     return axios
       .post(Database.notificationSettings.appriseApiUrl, payload, { timeout: 6000 })

@@ -831,6 +831,7 @@ class User extends Model {
       mediaProgress = libraryItem.media.mediaProgresses?.[0]
     }
 
+    const wasFinished = !!mediaProgress?.isFinished
     if (mediaProgress) {
       mediaProgress = await mediaProgress.applyProgressUpdate(progressPayload)
       this.mediaProgresses = this.mediaProgresses.map((mp) => (mp.id === mediaProgress.id ? mediaProgress : mp))
@@ -863,6 +864,10 @@ class User extends Model {
       this.mediaProgresses.push(mediaProgress)
     }
     userCache.maybeInvalidate(this)
+    if (!progressPayload.episodeId && !wasFinished && mediaProgress?.isFinished) {
+      const NotificationManager = require('../managers/NotificationManager')
+      NotificationManager.onBookFinished(this, progressPayload.libraryItemId, mediaProgress).catch(() => {})
+    }
     return {
       mediaProgress
     }
