@@ -471,16 +471,51 @@ class NotificationManager {
       testData.itemUrl = context.publicUrl
     }
 
-    // For media events, attach a real library cover (or the Audiobookshelf Plus logo) so Discord test cards show artwork!
-    if (['onBookAdded', 'onBookFinished', 'onBookStarted', 'onPodcastEpisodeDownloaded'].includes(notification.eventName)) {
+    // For book events, populate testData from the most recently added real book (matching title + cover),
+    // falling back to hardcoded sample data + Plus logo when no books exist.
+    if (['onBookAdded', 'onBookFinished', 'onBookStarted'].includes(notification.eventName)) {
       try {
-        const sampleBook = await Database.bookModel?.findOne({
-          where: { coverPath: { [Database.sequelize.Sequelize.Op.ne]: null } },
-          attributes: ['id', 'coverPath'],
+        const whereClause = { mediaType: 'book' }
+        if (notification.libraryId) {
+          whereClause.libraryId = notification.libraryId
+        }
+        const latestItem = await Database.libraryItemModel?.findOne({
+          where: whereClause,
+          attributes: ['id'],
           order: [['createdAt', 'DESC']]
         })
-        if (sampleBook?.coverPath && (await fs.pathExists(sampleBook.coverPath))) {
-          testData.coverPath = sampleBook.coverPath
+        if (latestItem?.id) {
+          const expanded = await Database.libraryItemModel.getExpandedById(latestItem.id)
+          if (expanded?.isBook) {
+            const library = await Database.libraryModel.findByPk(expanded.libraryId, { attributes: ['id', 'name'] })
+            const book = expanded.media
+            const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id)
+            const seriesStr = (book.series || [])
+              .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
+              .filter(Boolean)
+              .join(', ')
+
+            testData.libraryItemId = expanded.id
+            testData.libraryId = expanded.libraryId
+            testData.libraryName = library?.name || testData.libraryName
+            testData.bookTitle = book.title || testData.bookTitle
+            testData.bookSubtitle = book.subtitle || ''
+            testData.bookAuthor = book.authorName || (book.authors || []).map((a) => a.name).join(', ') || testData.bookAuthor
+            testData.bookNarrator = Array.isArray(book.narrators) ? book.narrators.join(', ') : ''
+            testData.bookSeries = seriesStr
+            testData.bookDuration = formatDurationHuman(book.duration || expanded.extraData?.epub3File?.duration || 0)
+            testData.bookPublishedYear = book.publishedYear || ''
+            testData.bookGenres = Array.isArray(book.genres) ? book.genres.join(', ') : ''
+            testData.mediaTags = Array.isArray(book.tags) ? book.tags.join(', ') : ''
+            testData.bookDescription = book.description || ''
+            testData.hasEpub3 = expanded.extraData?.epub3File || book.ebookFile?.hasMediaOverlays ? 'Yes' : 'No'
+            testData.addedAt = expanded.createdAt ? new Date(expanded.createdAt).toISOString() : new Date().toISOString()
+            if (itemUrl) testData.itemUrl = itemUrl
+            if (book.coverPath && (await fs.pathExists(book.coverPath))) {
+              testData.coverPath = book.coverPath
+              testData.coverUrl = coverUrl
+            }
+          }
         }
       } catch {}
 
@@ -492,6 +527,14 @@ class NotificationManager {
         } else if (await fs.pathExists(devFallbackLogo)) {
           testData.coverPath = devFallbackLogo
         }
+      }
+    } else if (notification.eventName === 'onPodcastEpisodeDownloaded') {
+      const fallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'dist', 'Logo.png')
+      const devFallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'static', 'Logo.png')
+      if (await fs.pathExists(fallbackLogo)) {
+        testData.coverPath = fallbackLogo
+      } else if (await fs.pathExists(devFallbackLogo)) {
+        testData.coverPath = devFallbackLogo
       }
     }
 
