@@ -1,7 +1,7 @@
 # AGENTS.md — `donkevlar/audiobookshelf` (Server + Web Client Fork)
 
 ## 1. Repository Overview & Versioning
-- **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
+- **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-plus.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
 - **Upstream base:** `v2.38.0` (commit `625b8542`)
 - **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-app`)
 - **Versioning scheme:** `<upstream-semver>+epub3.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.38.0+epub3.7`).

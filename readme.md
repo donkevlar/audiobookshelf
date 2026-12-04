@@ -40,7 +40,7 @@
 - **Optimized Audiobook Streaming**
   - 65s HTTP keep-alive & streaming headers (`Accept-Ranges`, `X-Accel-Buffering: no`, private range caching), zero-DB direct-play Range hot path, lightweight 15s progress sync, atomic HLS segment writes, and faster HLS startup/seek recovery
 - **Docker (GHCR) & Unraid Ready**
-  - Multi-arch (`linux/amd64`, `linux/arm64`) images published to `ghcr.io/donkevlar/audiobookshelf:latest`
+  - Multi-arch (`linux/amd64`, `linux/arm64`) images published to `ghcr.io/donkevlar/audiobookshelf-plus:latest`
   - Ready-to-use [Unraid Docker Template](https://github.com/donkevlar/Unraid-Docker-Templates/blob/master/audiobookshelf-plus.xml)
 - **Companion Mobile App**: [Audiobookshelf Plus Mobile App](https://github.com/donkevlar/audiobookshelf-app) *(server is also 100% compatible with upstream production Audiobookshelf mobile apps)*
 
