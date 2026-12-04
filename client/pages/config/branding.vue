@@ -13,7 +13,7 @@
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <ui-text-input-with-label v-model="form.brandingTitle" label="Application Title" placeholder="Audiobookshelf" :maxlength="80" @input="previewDraft" />
+              <ui-text-input-with-label v-model="form.brandingTitle" label="Application Title" placeholder="Audiobookshelf Plus" :maxlength="80" @input="previewDraft" />
               <p class="text-xs text-gray-400 mt-1">Shown in the app bar, login page, and browser tab title.</p>
             </div>
 
@@ -303,7 +303,7 @@ export default {
       return resolvePalette(this.draftBranding)
     },
     previewTitle() {
-      return this.draftBranding.title || 'Audiobookshelf'
+      return this.draftBranding.title || 'Audiobookshelf Plus'
     },
     previewLogoSrc() {
       if (this.logoUrlError) return null

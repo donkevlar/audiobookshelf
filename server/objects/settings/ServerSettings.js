@@ -90,13 +90,13 @@ class ServerSettings {
   static validateBrandingUpdate(payload) {
     if (payload.brandingTitle !== undefined) {
       if (payload.brandingTitle === null || payload.brandingTitle === '') {
-        payload.brandingTitle = 'Audiobookshelf'
+        payload.brandingTitle = 'Audiobookshelf Plus'
       } else if (typeof payload.brandingTitle !== 'string') {
         return 'brandingTitle must be a string'
       } else {
         const trimmed = payload.brandingTitle.trim()
         if (trimmed.length > 80) return 'brandingTitle must be 80 characters or fewer'
-        payload.brandingTitle = trimmed || 'Audiobookshelf'
+        payload.brandingTitle = trimmed || 'Audiobookshelf Plus'
       }
     }
 
@@ -213,7 +213,7 @@ class ServerSettings {
     this.buildNumber = packageJson.buildNumber
 
     // Branding
-    this.brandingTitle = 'Audiobookshelf'
+    this.brandingTitle = 'Audiobookshelf Plus'
     this.brandingSubtitle = null
     this.brandingLogoUrl = null
     this.brandingColorScheme = 'default'
@@ -286,7 +286,7 @@ class ServerSettings {
     this.buildNumber = settings.buildNumber || 0 // Added v2.4.5
 
     // Branding
-    this.brandingTitle = typeof settings.brandingTitle === 'string' && settings.brandingTitle.trim() ? settings.brandingTitle.trim().slice(0, 80) : 'Audiobookshelf'
+    this.brandingTitle = typeof settings.brandingTitle === 'string' && settings.brandingTitle.trim() ? settings.brandingTitle.trim().slice(0, 80) : 'Audiobookshelf Plus'
     this.brandingSubtitle = typeof settings.brandingSubtitle === 'string' && settings.brandingSubtitle.trim() ? settings.brandingSubtitle.trim().slice(0, 160) : null
     this.brandingLogoUrl = ServerSettings.isValidBrandingLogoUrl(settings.brandingLogoUrl) ? settings.brandingLogoUrl.trim() : null
     this.brandingColorScheme = VALID_BRANDING_SCHEMES.has(settings.brandingColorScheme) ? settings.brandingColorScheme : 'default'
@@ -471,7 +471,7 @@ class ServerSettings {
 
   get branding() {
     return {
-      title: this.brandingTitle || 'Audiobookshelf',
+      title: this.brandingTitle || 'Audiobookshelf Plus',
       subtitle: this.brandingSubtitle || null,
       logoUrl: this.brandingLogoUrl || null,
       colorScheme: this.brandingColorScheme || 'default',

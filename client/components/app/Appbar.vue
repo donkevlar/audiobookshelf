@@ -105,7 +105,7 @@ export default {
     },
     brandingTitle() {
       const title = this.branding?.title
-      return !title || title === 'Audiobookshelf' ? 'audiobookshelf' : title
+      return title || 'Audiobookshelf Plus'
     },
     customLogoSrc() {
       return resolveBrandingLogoUrl(this.branding?.logoUrl, this.$store.state.routerBasePath)

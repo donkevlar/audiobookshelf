@@ -23,7 +23,7 @@ module.exports = {
 
   // Global page headers: https://go.nuxtjs.dev/config-head
   head: {
-    title: 'Audiobookshelf',
+    title: 'Audiobookshelf Plus',
     htmlAttrs: {
       lang: 'en'
     },
@@ -83,14 +83,14 @@ module.exports = {
     icon: false,
     meta: {
       appleStatusBarStyle: 'black',
-      name: 'Audiobookshelf',
+      name: 'Audiobookshelf Plus',
       theme_color: '#232323',
       mobileAppIOS: true,
       nativeUI: true
     },
     manifest: {
-      name: 'Audiobookshelf',
-      short_name: 'Audiobookshelf',
+      name: 'Audiobookshelf Plus',
+      short_name: 'Audiobookshelf Plus',
       display: 'standalone',
       background_color: '#232323',
       icons: [

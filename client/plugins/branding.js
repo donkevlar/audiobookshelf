@@ -2,7 +2,7 @@ export const DEFAULT_PAGE_BG_IMAGE =
   'linear-gradient(to right bottom, #2e2e2e, #303030, #313131, #333333, #353535, #343434, #323232, #313131, #2c2c2c, #282828, #232323, #1f1f1f)'
 
 export const DEFAULT_BRANDING = {
-  title: 'Audiobookshelf',
+  title: 'Audiobookshelf Plus',
   subtitle: null,
   logoUrl: null,
   colorScheme: 'default',
@@ -14,7 +14,7 @@ export const DEFAULT_BRANDING = {
 export const BRANDING_PRESETS = [
   {
     id: 'default',
-    name: 'Audiobookshelf Default',
+    name: 'Audiobookshelf Plus Default',
     description: 'Classic warm charcoal with emerald accent',
     colors: {
       bg: '#373838',

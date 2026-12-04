@@ -141,7 +141,7 @@ export default {
     },
     brandingTitle() {
       const title = this.branding?.title
-      return !title || title === 'Audiobookshelf' ? 'audiobookshelf' : title
+      return title || 'Audiobookshelf Plus'
     },
     brandingSubtitle() {
       return this.branding?.subtitle || null
