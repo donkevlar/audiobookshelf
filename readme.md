@@ -14,11 +14,30 @@
 
 ## ⚠️ Frontend pull requests are not being reviewed or merged for the existing Vue frontend. The frontend is currently being rewritten and migrated to React and should be available soon.
 
-# About
+# Audiobookshelf Plus
 
-Audiobookshelf is a self-hosted audiobook and podcast server.
+**Audiobookshelf Plus** is a drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) — a self-hosted audiobook and podcast server — enhanced with EPUB3 Read-Along, custom branding & themes, customizable home shelves, and optimized audiobook streaming, while staying 100% compatible with upstream Audiobookshelf libraries and mobile apps.
 
-### Features
+### What's New in Audiobookshelf Plus
+
+- **EPUB3 Read-Along (SMIL 3.0 Media Overlays)**
+  - Separate per-library EPUB3 folders with automatic matching to existing audiobooks (and manual link/offset sync modal)
+  - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting, passage highlights, chapter picker, and speed presets
+  - Per-user **EPUB3 Read-Along** permission (`epub3ReadAlong`) configurable by admins
+  - Full respect for **Audiobooks Only** library mode (linked Read-Along without importing unmatched standalone EPUB3s)
+- **Custom Branding & Themes**
+  - Custom app title, subtitle, uploaded logo/icon, 12 built-in color presets, and custom hex palette support
+  - Global admin defaults with optional per-user color theme overrides
+- **Library Home Customizer**
+  - Reorder, toggle, and create custom home shelves (built-in shelves, specific collections, all collections, and dynamic multi-rule filter shelves)
+  - Global library defaults with optional per-user Home screen customization
+- **Optimized Audiobook Streaming**
+  - 65s HTTP keep-alive & streaming headers (`Accept-Ranges`, `X-Accel-Buffering: no`, private range caching), zero-DB direct-play Range hot path, lightweight 15s progress sync, atomic HLS segment writes, and faster HLS startup/seek recovery
+- **Companion Mobile App**: [Audiobookshelf Plus Mobile App](https://github.com/donkevlar/audiobookshelf-app) *(also 100% compatible with upstream production Audiobookshelf mobile apps)*
+
+---
+
+### Core Audiobookshelf Features
 
 - Fully **open-source**, including the [android & iOS app](https://github.com/advplyr/audiobookshelf-app) _(in beta)_
 - Stream all audio formats on the fly
