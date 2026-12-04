@@ -1192,6 +1192,7 @@ export default {
 
     async loadEpub3Manifest() {
       if (this.fileId || !this.libraryItemId) return
+      if (!this.$store.getters['user/getUserCanAccessEpub3ReadAlong']) return
       if (this.readAlong) {
         this.suppressRelocated = true
       }

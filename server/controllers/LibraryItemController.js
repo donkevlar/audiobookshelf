@@ -1271,6 +1271,10 @@ class LibraryItemController {
    * @param {Response} res
    */
   async getEpub3File(req, res) {
+    if (!req.user?.canAccessEpub3ReadAlong) {
+      Logger.warn(`[LibraryItemController] User "${req.user?.username}" attempted to access EPUB3 file without epub3ReadAlong permission`)
+      return res.sendStatus(403)
+    }
     if (!req.libraryItem.isBook) {
       return res.status(400).send('EPUB3 is only supported for book items')
     }
@@ -1309,6 +1313,10 @@ class LibraryItemController {
    * @param {Response} res
    */
   async getEpub3Manifest(req, res) {
+    if (!req.user?.canAccessEpub3ReadAlong) {
+      Logger.warn(`[LibraryItemController] User "${req.user?.username}" attempted to access EPUB3 manifest without epub3ReadAlong permission`)
+      return res.sendStatus(403)
+    }
     if (!req.libraryItem.isBook) {
       return res.status(400).send('EPUB3 is only supported for book items')
     }
@@ -1386,6 +1394,10 @@ class LibraryItemController {
    * @param {Response} res
    */
   async getEpub3AudioTrack(req, res) {
+    if (!req.user?.canAccessEpub3ReadAlong) {
+      Logger.warn(`[LibraryItemController] User "${req.user?.username}" attempted to access EPUB3 audio without epub3ReadAlong permission`)
+      return res.sendStatus(403)
+    }
     if (!req.libraryItem.isBook) {
       return res.status(400).send('EPUB3 audio is only supported for book items')
     }

@@ -320,21 +320,24 @@ export default {
     folderId() {
       return this.selectedLibraryItem.folderId
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.$store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     ebookFile() {
       // ebook file id is passed when reading a supplementary ebook
       if (this.ebookFileId) {
         return this.selectedLibraryItem.libraryFiles.find((lf) => lf.ino === this.ebookFileId)
       }
-      if (this.readAlong && this.selectedLibraryItem.epub3File) {
+      if (this.userCanAccessEpub3ReadAlong && this.readAlong && this.selectedLibraryItem.epub3File) {
         return this.selectedLibraryItem.epub3File
       }
-      return this.media.ebookFile || this.selectedLibraryItem.epub3File || null
+      return this.media.ebookFile || (this.userCanAccessEpub3ReadAlong ? this.selectedLibraryItem.epub3File : null) || null
     },
     readAlong() {
-      return !!this.$store.state.ereaderReadAlong
+      return this.userCanAccessEpub3ReadAlong && !!this.$store.state.ereaderReadAlong
     },
     useEpub3Endpoint() {
-      if (this.ebookFileId) return false
+      if (this.ebookFileId || !this.userCanAccessEpub3ReadAlong) return false
       return !!this.selectedLibraryItem.epub3File && (this.readAlong || !this.media.ebookFile)
     },
     ebookFormat() {

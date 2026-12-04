@@ -80,6 +80,15 @@
 
             <div class="flex items-center my-2 max-w-md">
               <div class="w-1/2">
+                <p id="epub3-readalong-permissions-toggle">{{ $strings.LabelPermissionsEpub3ReadAlong || 'Can Use EPUB3 Read-Along' }}</p>
+              </div>
+              <div class="w-1/2">
+                <ui-toggle-switch labeledBy="epub3-readalong-permissions-toggle" v-model="newUser.permissions.epub3ReadAlong" />
+              </div>
+            </div>
+
+            <div class="flex items-center my-2 max-w-md">
+              <div class="w-1/2">
                 <p id="explicit-content-permissions-toggle">{{ $strings.LabelPermissionsAccessExplicitContent }}</p>
               </div>
               <div class="w-1/2">
@@ -361,7 +370,8 @@ export default {
         accessAllLibraries: true,
         accessAllTags: true,
         selectedTagsNotAccessible: false,
-        createEreader: type === 'admin'
+        createEreader: type === 'admin',
+        epub3ReadAlong: true
       }
     },
     init() {
@@ -375,7 +385,10 @@ export default {
           password: this.account.password,
           type: this.account.type,
           isActive: this.account.isActive,
-          permissions: { ...this.account.permissions },
+          permissions: {
+            ...this.account.permissions,
+            epub3ReadAlong: this.account.permissions?.epub3ReadAlong !== false
+          },
           librariesAccessible: [...(this.account.librariesAccessible || [])],
           itemTagsSelected: [...(this.account.itemTagsSelected || [])]
         }
@@ -395,7 +408,8 @@ export default {
             accessAllTags: true,
             accessExplicitContent: false,
             selectedTagsNotAccessible: false,
-            createEreader: false
+            createEreader: false,
+            epub3ReadAlong: true
           },
           librariesAccessible: [],
           itemTagsSelected: []

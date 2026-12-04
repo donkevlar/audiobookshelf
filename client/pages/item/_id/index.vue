@@ -255,10 +255,15 @@ export default {
       if (this.isPodcast) return this.podcastEpisodes.length
       return this.tracks.length
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.$store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     linkedEpub3File() {
+      if (!this.userCanAccessEpub3ReadAlong) return null
       return this.libraryItem?.epub3File || null
     },
     showReadAndListenButton() {
+      if (!this.userCanAccessEpub3ReadAlong) return false
       if (!this.isBook || this.isMissing || this.isInvalid) return false
       const hasLinkedOverlays = !!this.linkedEpub3File?.hasMediaOverlays
       const hasColocatedOverlays = !!this.ebookFile?.hasMediaOverlays

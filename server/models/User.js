@@ -132,6 +132,7 @@ class User extends Model {
     canAccessAllLibraries: 'accessAllLibraries',
     canAccessAllTags: 'accessAllTags',
     canCreateEReader: 'createEreader',
+    canAccessEpub3ReadAlong: 'epub3ReadAlong',
     tagsAreDenylist: 'selectedTagsNotAccessible',
     // Direct mapping for array-based permissions
     allowedLibraries: 'librariesAccessible',
@@ -173,6 +174,7 @@ class User extends Model {
       delete: type === 'root',
       upload: type === 'root' || type === 'admin',
       createEreader: type === 'root' || type === 'admin',
+      epub3ReadAlong: true,
       accessAllLibraries: true,
       accessAllTags: true,
       accessExplicitContent: type === 'root' || type === 'admin',
@@ -569,6 +571,9 @@ class User extends Model {
   get canUpload() {
     return !!this.permissions?.upload && this.isActive
   }
+  get canAccessEpub3ReadAlong() {
+    return this.isActive && (this.isRoot || this.permissions?.epub3ReadAlong !== false)
+  }
   /** @type {string|null} */
   get authOpenIDSub() {
     return this.extraData?.authOpenIDSub || null
@@ -605,6 +610,7 @@ class User extends Model {
     const librariesAccessible = this.permissions?.librariesAccessible || []
     const itemTagsSelected = this.permissions?.itemTagsSelected || []
     const permissions = { ...this.permissions }
+    permissions.epub3ReadAlong = this.isRoot || this.permissions?.epub3ReadAlong !== false
     delete permissions.librariesAccessible
     delete permissions.itemTagsSelected
 
