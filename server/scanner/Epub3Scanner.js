@@ -324,6 +324,8 @@ class Epub3Scanner {
       linked: 0,
       updated: 0,
       standaloneAdded: 0,
+      standaloneRemoved: 0,
+      skippedStandalone: 0,
       unlinked: 0
     }
 
@@ -346,6 +348,7 @@ class Epub3Scanner {
 
   async _executeScanEpub3Folders(library, epub3Folders, stats, libraryScan) {
     const autoMatch = library.settings?.epub3AutoMatchExistingBooks !== false
+    const audiobooksOnly = !!library.settings?.audiobooksOnly
     const log = (level, msg) => {
       if (libraryScan?.addLog) libraryScan.addLog(level, `[Epub3Scanner] ${msg}`)
       else Logger.info(`[Epub3Scanner] ${msg}`)
@@ -381,6 +384,16 @@ class Epub3Scanner {
       const isStandalone = !!item.extraData?.isEpub3Standalone
 
       if (!existingEpub3 && !isStandalone) continue
+
+      // In Audiobooks Only libraries, standalone EPUB3 books must not exist as separate items.
+      // Remove the DB item (never touching the file on disk) and leave the file unclaimed so Pass 2 can still auto-match it to an audiobook.
+      if (isStandalone && audiobooksOnly) {
+        await this.removeReplacedStandaloneItem(item, null)
+        stats.standaloneRemoved++
+        if (libraryScan) libraryScan.resultsRemoved++
+        log(LogLevel.INFO, `Removed standalone EPUB3 item "${item.media?.title}" because library is set to Audiobooks Only`)
+        continue
+      }
 
       const existingPath = existingEpub3?.metadata?.path || item.path
       const existingIno = existingEpub3?.ino || item.ino
@@ -523,13 +536,16 @@ class Epub3Scanner {
         updatedItemsById.set(matchedAudiobook.id, matchedAudiobook)
         stats.linked++
         if (libraryScan) libraryScan.resultsUpdated++
-      } else {
+      } else if (!audiobooksOnly) {
         const standaloneItem = await this.createStandaloneEpub3LibraryItem(library, file, libraryScan)
         if (standaloneItem) {
           addedItems.push(standaloneItem)
           stats.standaloneAdded++
           if (libraryScan) libraryScan.resultsAdded++
         }
+      } else {
+        stats.skippedStandalone++
+        log(LogLevel.DEBUG, `Skipping standalone EPUB3 import for "${file.metadata.filename}" because library is set to Audiobooks Only`)
       }
     }
 
@@ -852,30 +868,33 @@ class Epub3Scanner {
    * @param {import('../models/LibraryItem')} standaloneItem
    * @param {import('../models/LibraryItem')} targetLibraryItem
    */
-  async removeReplacedStandaloneItem(standaloneItem, targetLibraryItem) {
+  async removeReplacedStandaloneItem(standaloneItem, targetLibraryItem = null) {
     const expandedStandalone = await Database.libraryItemModel.getExpandedById(standaloneItem.id)
     const oldMediaId = standaloneItem.mediaId
-    const newMediaId = targetLibraryItem.mediaId
+    const newMediaId = targetLibraryItem?.mediaId || null
 
-    // Migrate MediaProgress for users who do not yet have progress on the target audiobook
+    // Migrate MediaProgress for users who do not yet have progress on the target audiobook,
+    // or clean up orphaned progress rows if the standalone item is simply being removed.
     const standaloneProgressRows = await Database.mediaProgressModel.findAll({
       where: { mediaItemId: oldMediaId }
     })
     for (const progressRow of standaloneProgressRows) {
-      const existingTargetProgress = await Database.mediaProgressModel.findOne({
-        where: { userId: progressRow.userId, mediaItemId: newMediaId }
-      })
-      if (!existingTargetProgress) {
-        progressRow.mediaItemId = newMediaId
-        progressRow.extraData = {
-          ...(progressRow.extraData || {}),
-          libraryItemId: targetLibraryItem.id
+      if (newMediaId && targetLibraryItem) {
+        const existingTargetProgress = await Database.mediaProgressModel.findOne({
+          where: { userId: progressRow.userId, mediaItemId: newMediaId }
+        })
+        if (!existingTargetProgress) {
+          progressRow.mediaItemId = newMediaId
+          progressRow.extraData = {
+            ...(progressRow.extraData || {}),
+            libraryItemId: targetLibraryItem.id
+          }
+          progressRow.changed('extraData', true)
+          await progressRow.save()
+          continue
         }
-        progressRow.changed('extraData', true)
-        await progressRow.save()
-      } else {
-        await progressRow.destroy()
       }
+      await progressRow.destroy()
     }
 
     await Database.playlistModel.removeMediaItemsFromPlaylists([oldMediaId]).catch((err) => {

@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.6] — 2026-12-04
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest` / `donkevlar/audiobookshelf:2.38.0-epub3.6`
+
+### Fixed
+- **EPUB3 + "Audiobooks Only" Library Setting**: When **Audiobooks Only** is enabled on a library, matched EPUB3 files still link to their audiobooks for syncing and Read-Along, while unmatched EPUB3 files are no longer imported as standalone book items (they remain available as Unlinked in the EPUB3 Sync modal for manual linking). Existing standalone EPUB3 items are cleaned up from the database on rescan or when toggling **Audiobooks Only** on (disk files are never deleted).
+
+---
+
 ## [v2.38.0+epub3.5] — 2026-12-03
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

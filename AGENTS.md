@@ -1,0 +1,85 @@
+# AGENTS.md — `donkevlar/audiobookshelf` (Server + Web Client Fork)
+
+## 1. Repository Overview & Versioning
+- **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
+- **Upstream base:** `v2.38.0` (commit `625b8542`)
+- **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-app`)
+- **Versioning scheme:** `<upstream-semver>+epub3.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.38.0+epub3.6`).
+  - Preserves upstream DB migrations and mobile app version checks.
+  - When bumping the fork version, update all 3 places:
+    1. `package.json` (`version`)
+    2. `CHANGELOG.md`
+    3. `client/plugins/forkChangelog.js` (`forkReleases` array)
+- **Git identity:** `donkevlar <donkevlar@users.noreply.github.com>`
+
+## 2. Custom Fork Features & Key Files
+
+### A. EPUB3 Read-Along (Media Overlays / SMIL 3.0)
+- **Scanner & linking:** `server/scanner/Epub3Scanner.js`
+  - Separate per-library `library.settings.epub3Folders` (must not overlap standard library folders; validated in `LibraryController.normalizeAndValidateEpub3Folders`).
+  - Auto-matches EPUB3s to existing audiobooks (stored on `libraryItem.extraData.epub3File`, **not** `media.ebookFile` and **not** `libraryFiles`), or imports unmatched files as standalone items (`extraData.isEpub3Standalone = true`).
+  - **Invariant (`audiobooksOnly`):** When `library.settings.audiobooksOnly` is `true`, matched EPUB3s still link to their audiobooks for Read-Along, unmatched EPUB3s are **never** imported as standalone items (they stay unlinked for manual linking in `Epub3SyncModal.vue`), and existing standalone EPUB3 items are removed from DB on scan or when toggling `audiobooksOnly` on (disk files are never deleted).
+- **OPF/SMIL parser & lite EPUB cache:** `server/utils/parsers/parseEpub3MediaOverlays.js`
+- **API routes (`server/routers/ApiRouter.js` + `server/controllers/LibraryItemController.js` + `LibraryController.js`):**
+  - `GET /api/items/:id/epub3` — streams linked or primary EPUB3. Accepts `?lite=1` (serves cached audio-stripped EPUB for fast web/mobile reader loading; **never** use `?lite=1` for full offline downloads).
+  - `GET /api/items/:id/ebook` — also honors `?lite=1` for `.epub` files.
+  - `GET /api/items/:id/epub3/manifest` — returns parsed SMIL cues, chapters, audio tracks, sync config (`?source=linked|ebook`).
+  - `GET /api/items/:id/epub3/audio/:trackIndex` — HTTP 206 Range streaming of embedded audio (supports `?token=` auth).
+  - `POST /api/items/:id/epub3/link`, `PATCH /api/items/:id/epub3/sync`, `DELETE /api/items/:id/epub3/link`
+  - `GET /api/libraries/:id/epub3/files`, `POST /api/libraries/:id/epub3/scan`
+- **Item JSON contract (`server/models/LibraryItem.js`):**
+  - `toOldJSONMinified()` exposes `hasEpub3` (boolean).
+  - `toOldJSONExpanded()` / `toOldJSON()` expose `hasEpub3`, `isEpub3Standalone`, `epub3File`, `epub3SyncConfig`.
+  - Keep `toOldJSONExpanded()` a strict superset of `toOldJSONMinified()`.
+- **Web client:**
+  - `client/components/readers/EpubReader.vue` (Read-Along UI, `?lite=1` + download progress bar, spoken-text highlighting, passage highlights, chapter picker/ticks, speed presets, Chapter Track setting)
+  - `client/players/Epub3OverlaySync.js` (cue binary search & sync engine)
+  - `client/components/modals/libraries/Epub3SyncModal.vue`
+
+### B. Library Home Customizer
+- **Validation & schema:** `server/utils/homeShelves.js` (stored in `library.settings.homeShelves`).
+- **Query engine:** `server/models/LibraryItem.js` (`getPersonalized`), `server/utils/queries/libraryItemsBookFilters.js` (`getBooksForCustomShelf`).
+- **Shelf types:** `builtin`, `collection` (specific collection, `type: 'book'`), `collections` (all collections, only returned when `include=collections`), and `filter` (dynamic rows with `contains` / `not_contains` / `equals` / `not_equals` rules combined with `AND` / `OR`).
+- **Web client:** `client/components/modals/libraries/CustomizeHomeModal.vue`, `client/pages/library/_library/index.vue`.
+- **Live refresh:** Saving `homeShelves` emits `library_updated` on Socket.IO.
+
+### C. Branding Module
+- **Server:** `server/models/ServerSettings.js` (`branding*` fields), `GET /status` returns `branding` object (`title`, `subtitle`, `logoUrl`, `colorScheme`, `customColors`), custom icon served at `/public/branding/icon`, settings updates emit `server_settings_updated`.
+- **Web client:** `client/plugins/branding.js` (hex CSS variables `--color-bg`, `--color-primary`, `--color-secondary`, `--color-accent`), Branding settings page & icon uploader.
+
+## 3. Critical Gotchas & Invariants
+1. **SQLite `NULL` three-valued logic:** In `getBooksForCustomShelf` / JSON filters, `NOT (json_valid(col) AND ...)` evaluates to `NULL` (dropped!) when `col` is `NULL`. Always wrap with `COALESCE(..., 0)` or explicit `col IS NULL OR ...`.
+2. **Mobile client compatibility:** Never break upstream `/api/libraries/:id/personalized` shapes:
+   - Custom shelves with `labelStringKey: null` MUST always include a non-empty `label` string.
+   - `type: 'collections'` shelves must remain opt-in via `include=collections` (upstream mobile/Android Auto clients don't expect them by default).
+   - Standalone EPUB3 items must keep a non-null `folderId` in JSON (`this.libraryFolderId || this.extraData?.epub3FolderId || ''`) and `media.duration = 0` (embedded EPUB3 duration lives on `epub3File.duration`).
+3. **Modal z-index stacking:** Custom modals in the web client use explicit `zIndex` handling to avoid overlapping toolbars/drawers.
+4. **Windows PowerShell environment:**
+   - PowerShell execution policy disables `.ps1` shims (`npx`, `npm` may be blocked if invoked as `.ps1`). Invoke Node binaries directly when needed: `node node_modules/mocha/bin/mocha.js <test-file>`.
+   - Windows PowerShell 5.1 does not support `&&` or `||`; use `;` and check `$LASTEXITCODE`.
+
+## 4. Build & Test Commands
+- **Run a targeted server test (fast, no full build needed for JS tests):**
+  ```powershell
+  node node_modules/mocha/bin/mocha.js test/server/scanner/Epub3Scanner.test.js
+  node node_modules/mocha/bin/mocha.js test/server/utils/parsers/parseEpub3MediaOverlays.test.js
+  ```
+- **Compile server TypeScript/JS (`dist-server/`):**
+  ```powershell
+  node node_modules/typescript/bin/tsc -p tsconfig.server.json
+  ```
+- **Full server test suite:** `npm test` (or `tsc` + `node node_modules/mocha/bin/mocha.js dist-server/test`)
+- **Web client static generate:**
+  ```powershell
+  Set-Location client; node node_modules/nuxt/bin/nuxt.js generate
+  ```
+- **Remote Docker build (Linux amd64 host at `10.0.0.10:2375`):**
+  ```powershell
+  docker -H tcp://10.0.0.10:2375 build --platform linux/amd64 -t donkevlar/audiobookshelf:latest -t donkevlar/audiobookshelf:<version-with-dash> .
+  ```
+  *(Replace `+` with `-` in the Docker tag, e.g. `2.38.0-epub3.6`, since Docker tags do not allow `+`.)*
+- **Git release tag & push:**
+  ```powershell
+  git tag -a v2.38.0+epub3.6 -m "Fork release v2.38.0+epub3.6 (upstream v2.38.0 @ 625b8542)"
+  git push origin master v2.38.0+epub3.6
+  ```

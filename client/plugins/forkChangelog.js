@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.6',
+    version: '2.38.0+epub3.6',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-04T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Fixed
+- **EPUB3 + Audiobooks Only:** Unmatched EPUB3 files in separate EPUB3 folders are no longer imported as standalone books when **Audiobooks Only** is enabled (matched EPUB3s still link to audiobooks for Read-Along, and existing standalone EPUB3 items are removed from the library DB on rescan or when enabling **Audiobooks Only**).`
+  },
+  {
     name: 'v2.38.0+epub3.5',
     version: '2.38.0+epub3.5',
     isFork: true,

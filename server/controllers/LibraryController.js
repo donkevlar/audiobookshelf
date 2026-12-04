@@ -453,6 +453,7 @@ class LibraryController {
     let hasUpdatedDisableWatcher = false
     let hasUpdatedScanCron = false
     let hasEpub3FolderUpdates = false
+    let enabledAudiobooksOnly = false
     let removedEpub3Folders = []
     let pendingEpub3FoldersToEnsure = []
 
@@ -554,6 +555,7 @@ class LibraryController {
           }
           if (req.body.settings[key] !== updatedSettings[key]) {
             if (key === 'disableWatcher') hasUpdatedDisableWatcher = true
+            if (key === 'audiobooksOnly' && req.body.settings[key] === true) enabledAudiobooksOnly = true
 
             hasUpdates = true
             updatedSettings[key] = req.body.settings[key]
@@ -726,6 +728,30 @@ class LibraryController {
           await libraryItem.save()
           SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
         }
+      }
+      if (authorIdsToCheck.length) {
+        await this.checkRemoveAuthorsWithNoBooks(authorIdsToCheck)
+      }
+      if (seriesIdsToCheck.length) {
+        await this.checkRemoveEmptySeries(seriesIdsToCheck)
+      }
+    }
+
+    if (enabledAudiobooksOnly && req.library.isBook) {
+      const itemsInLibrary = await Database.libraryItemModel.findAllExpandedWhere({
+        libraryId: req.library.id
+      })
+      const authorIdsToCheck = []
+      const seriesIdsToCheck = []
+      for (const libraryItem of itemsInLibrary) {
+        if (!libraryItem.extraData?.isEpub3Standalone) continue
+        if (libraryItem.media?.authors?.length) {
+          authorIdsToCheck.push(...libraryItem.media.authors.map((a) => a.id))
+        }
+        if (libraryItem.media?.series?.length) {
+          seriesIdsToCheck.push(...libraryItem.media.series.map((s) => s.id))
+        }
+        await this.handleDeleteLibraryItem(libraryItem.id, [libraryItem.mediaId], req.library.id)
       }
       if (authorIdsToCheck.length) {
         await this.checkRemoveAuthorsWithNoBooks(authorIdsToCheck)

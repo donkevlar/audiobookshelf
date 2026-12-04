@@ -325,4 +325,44 @@ describe('Epub3Scanner & Separate EPUB3 Folder Configuration', () => {
     expect(res.error).to.be.a('string')
     expect(res.error).to.include('overlap')
   })
+
+  it('respects audiobooksOnly: still links matched EPUB3 to audiobooks, skips standalone imports, and removes existing standalone EPUB3 items on rescan', async () => {
+    const duneEpubPath = Path.join(epub3Dir, 'Dune.epub')
+    const unmatchedEpubPath = Path.join(epub3Dir, 'Project Hail Mary.epub')
+
+    await createSampleEpub3(duneEpubPath, { title: 'Dune', author: 'Frank Herbert', isbn: '9780441172719' })
+    await createSampleEpub3(unmatchedEpubPath, { title: 'Project Hail Mary', author: 'Andy Weir' })
+
+    // First scan with audiobooksOnly = false creates a standalone item for Project Hail Mary
+    const initialStats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(initialStats.linked).to.equal(1)
+    expect(initialStats.standaloneAdded).to.equal(1)
+
+    let allItems = await Database.libraryItemModel.findAllExpandedWhere({ libraryId: library.id })
+    expect(allItems).to.have.lengthOf(2)
+
+    // Now enable audiobooksOnly and rescan: standalone item must be removed (file kept on disk),
+    // while Dune keeps its linked EPUB3 for read-along, and unmatched EPUB3 remains visible as unlinked in status.
+    library.settings = { ...library.settings, audiobooksOnly: true }
+    library.changed('settings', true)
+    await library.save()
+
+    const audiobooksOnlyStats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(audiobooksOnlyStats.standaloneRemoved).to.equal(1)
+    expect(audiobooksOnlyStats.standaloneAdded).to.equal(0)
+    expect(audiobooksOnlyStats.skippedStandalone).to.equal(1)
+
+    allItems = await Database.libraryItemModel.findAllExpandedWhere({ libraryId: library.id })
+    expect(allItems).to.have.lengthOf(1)
+    expect(allItems[0].id).to.equal(existingAudiobookItem.id)
+    expect(allItems[0].hasEpub3).to.be.true
+    expect(fs.existsSync(unmatchedEpubPath)).to.be.true
+
+    // Unmatched file is still listed in getLibraryEpub3Status as unlinked for manual linking
+    const status = await Epub3Scanner.getLibraryEpub3Status(library)
+    const unmatchedStatus = status.files.find((f) => f.filename === 'Project Hail Mary.epub')
+    expect(unmatchedStatus).to.not.be.undefined
+    expect(unmatchedStatus.linkedLibraryItemId).to.be.null
+    expect(unmatchedStatus.isStandalone).to.be.false
+  })
 })
