@@ -1,10 +1,21 @@
+const Path = require('path')
 const axios = require('axios')
+const fs = require('../libs/fsExtra')
 const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
 const { notificationData } = require('../utils/notifications')
 
 const DEDUPE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+const MAX_COVER_ATTACHMENT_BYTES = 7 * 1024 * 1024 // Discord webhook limit is 8-10MB
+
+function getImageMimeType(filePath) {
+  const ext = Path.extname(filePath || '').toLowerCase()
+  if (ext === '.png') return 'image/png'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.gif') return 'image/gif'
+  return 'image/jpeg'
+}
 
 function formatDurationHuman(seconds) {
   const totalSec = Math.max(0, Math.round(Number(seconds) || 0))
@@ -118,7 +129,8 @@ class NotificationManager {
         hasEpub3: expanded.extraData?.epub3File || book.ebookFile?.hasMediaOverlays ? 'Yes' : 'No',
         addedAt: expanded.createdAt ? new Date(expanded.createdAt).toISOString() : new Date().toISOString(),
         itemUrl,
-        coverUrl: book.coverPath ? coverUrl : ''
+        coverUrl: book.coverPath ? coverUrl : '',
+        coverPath: book.coverPath || null
       }
       this.triggerNotification('onBookAdded', eventData)
     } catch (error) {
@@ -167,7 +179,8 @@ class NotificationManager {
         userId: user.id,
         finishedAt: mediaProgress?.finishedAt ? new Date(mediaProgress.finishedAt).toISOString() : new Date().toISOString(),
         itemUrl,
-        coverUrl: book.coverPath ? coverUrl : ''
+        coverUrl: book.coverPath ? coverUrl : '',
+        coverPath: book.coverPath || null
       }
       this.triggerNotification('onBookFinished', eventData)
     } catch (error) {
@@ -210,7 +223,8 @@ class NotificationManager {
         userId: user.id,
         deviceDescription: deviceInfo?.deviceDescription || 'Unknown Device',
         itemUrl,
-        coverUrl: book.coverPath ? coverUrl : ''
+        coverUrl: book.coverPath ? coverUrl : '',
+        coverPath: book.coverPath || null
       }
       this.triggerNotification('onBookStarted', eventData)
     } catch (error) {
@@ -248,7 +262,8 @@ class NotificationManager {
       episodeSubtitle: episode.subtitle || '',
       episodeDescription: episode.description || '',
       itemUrl,
-      coverUrl: libraryItem.media.coverPath ? coverUrl : ''
+      coverUrl: libraryItem.media.coverPath ? coverUrl : '',
+      coverPath: libraryItem.media.coverPath || null
     }
     this.triggerNotification('onPodcastEpisodeDownloaded', eventData)
   }
@@ -420,7 +435,27 @@ class NotificationManager {
     }, Database.notificationSettings.notificationDelay)
   }
 
-  sendTestNotification(notification) {
+  async resolveCoverAttachment(coverPath) {
+    if (!coverPath || typeof coverPath !== 'string') return null
+    try {
+      if (!(await fs.pathExists(coverPath))) return null
+      const stat = await fs.stat(coverPath)
+      if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_COVER_ATTACHMENT_BYTES) return null
+      const buffer = await fs.readFile(coverPath)
+      const ext = Path.extname(coverPath).toLowerCase() || '.jpg'
+      const safeExt = /^\.(jpe?g|png|webp|gif)$/.test(ext) ? ext : '.jpg'
+      return {
+        buffer,
+        filename: `cover${safeExt}`,
+        contentType: getImageMimeType(coverPath)
+      }
+    } catch (error) {
+      Logger.debug(`[NotificationManager] Could not read cover attachment "${coverPath}": ${error.message}`)
+      return null
+    }
+  }
+
+  async sendTestNotification(notification) {
     const eventDef = notificationData.events.find((e) => e.name === notification.eventName)
     if (!eventDef) {
       Logger.error(`[NotificationManager] sendTestNotification: Event not found ${notification.eventName}`)
@@ -434,10 +469,35 @@ class NotificationManager {
     if (context.publicUrl && !testData.itemUrl) {
       testData.itemUrl = context.publicUrl
     }
+
+    // For media events, attach a real library cover (or the Audiobookshelf Plus logo) so Discord test cards show artwork!
+    if (['onBookAdded', 'onBookFinished', 'onBookStarted', 'onPodcastEpisodeDownloaded'].includes(notification.eventName)) {
+      try {
+        const sampleBook = await Database.bookModel?.findOne({
+          where: { coverPath: { [Database.sequelize.Sequelize.Op.ne]: null } },
+          attributes: ['id', 'coverPath'],
+          order: [['createdAt', 'DESC']]
+        })
+        if (sampleBook?.coverPath && (await fs.pathExists(sampleBook.coverPath))) {
+          testData.coverPath = sampleBook.coverPath
+        }
+      } catch {}
+
+      if (!testData.coverPath) {
+        const fallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'dist', 'Logo.png')
+        const devFallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'static', 'Logo.png')
+        if (await fs.pathExists(fallbackLogo)) {
+          testData.coverPath = fallbackLogo
+        } else if (await fs.pathExists(devFallbackLogo)) {
+          testData.coverPath = devFallbackLogo
+        }
+      }
+    }
+
     return this.sendNotification(notification, testData)
   }
 
-  async postDirectWebhookUrls(notification, payload) {
+  async postDirectWebhookUrls(notification, payload, attachment = null) {
     if (!Array.isArray(notification.urls) || !notification.urls.length) return false
     let allSucceeded = true
     for (const rawUrl of notification.urls) {
@@ -448,11 +508,27 @@ class NotificationManager {
         continue
       }
       try {
-        const response = await axios.post(targetUrl, payload, {
-          timeout: 10000,
-          headers: { 'Content-Type': 'application/json' }
-        })
-        Logger.debug(`[NotificationManager] Webhook ${notification.deliveryType} ${notification.eventName}/${notification.id} status=${response.status}`)
+        if (attachment && typeof FormData !== 'undefined' && typeof fetch === 'function') {
+          const form = new FormData()
+          form.append('payload_json', JSON.stringify(payload))
+          form.append('files[0]', new Blob([attachment.buffer], { type: attachment.contentType }), attachment.filename)
+          const response = await fetch(targetUrl, {
+            method: 'POST',
+            body: form,
+            signal: AbortSignal.timeout(15000)
+          })
+          if (!response.ok) {
+            const errText = await response.text().catch(() => '')
+            throw new Error(`HTTP ${response.status} ${errText}`)
+          }
+          Logger.debug(`[NotificationManager] Webhook ${notification.deliveryType} (with cover attachment) ${notification.eventName}/${notification.id} status=${response.status}`)
+        } else {
+          const response = await axios.post(targetUrl, payload, {
+            timeout: 10000,
+            headers: { 'Content-Type': 'application/json' }
+          })
+          Logger.debug(`[NotificationManager] Webhook ${notification.deliveryType} ${notification.eventName}/${notification.id} status=${response.status}`)
+        }
       } catch (error) {
         Logger.error(`[NotificationManager] Webhook ${notification.deliveryType} ${notification.eventName}/${notification.id} failed`, error?.response?.data || error.message)
         allSucceeded = false
@@ -461,10 +537,18 @@ class NotificationManager {
     return allSucceeded
   }
 
-  sendNotification(notification, eventData) {
+  async sendNotification(notification, eventData) {
     if (notification.deliveryType === 'discord') {
-      const payload = notification.getDiscordPayload(eventData, this.getDeliveryContext())
-      return this.postDirectWebhookUrls(notification, payload)
+      const context = this.getDeliveryContext()
+      let attachment = null
+      if (notification.coverStyle !== 'none' && eventData?.coverPath) {
+        attachment = await this.resolveCoverAttachment(eventData.coverPath)
+        if (attachment) {
+          context.attachmentFilename = attachment.filename
+        }
+      }
+      const payload = notification.getDiscordPayload(eventData, context)
+      return this.postDirectWebhookUrls(notification, payload, attachment)
     }
 
     if (notification.deliveryType === 'webhook') {

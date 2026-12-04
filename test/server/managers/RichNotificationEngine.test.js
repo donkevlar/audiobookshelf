@@ -166,4 +166,40 @@ describe('Rich Webhook Notification Engine (Bookshelf Traveler Cards)', () => {
     expect(NotificationManager.isDuplicateDelivery(notif.id, 'onBookAdded', { libraryItemId: 'li-1' })).to.equal(false)
     expect(NotificationManager.isDuplicateDelivery(notif.id, 'onBookAdded', { libraryItemId: 'li-1' })).to.equal(true)
   })
+
+  it('uploads local coverPath directly to Discord as multipart attachment://cover.png so private/LAN servers always show artwork', async () => {
+    const Path = require('path')
+    const logoPath = Path.join(process.cwd(), 'client', 'static', 'Logo.png')
+    const settings = new NotificationSettings()
+    settings.createNotification({
+      eventName: 'onBookAdded',
+      deliveryType: 'discord',
+      coverStyle: 'image',
+      urls: ['https://discord.com/api/webhooks/999/secret'],
+      titleTemplate: '{{bookTitle}}',
+      bodyTemplate: 'Added {{bookTitle}}',
+      enabled: true
+    })
+    const notif = settings.notifications[0]
+
+    sinon.stub(Database, 'notificationSettings').get(() => settings)
+    sinon.stub(Database, 'serverSettings').get(() => ({ branding: { title: 'Audiobookshelf Plus' } }))
+    const fetchStub = sinon.stub(global, 'fetch').resolves({ ok: true, status: 200 })
+
+    const ok = await NotificationManager.sendNotification(notif, {
+      libraryItemId: 'li-cover-test',
+      bookTitle: 'Project Hail Mary',
+      bookAuthor: 'Andy Weir',
+      coverPath: logoPath
+    })
+
+    expect(ok).to.equal(true)
+    expect(fetchStub.calledOnce).to.equal(true)
+    const [url, init] = fetchStub.firstCall.args
+    expect(url).to.equal('https://discord.com/api/webhooks/999/secret')
+    expect(init.body).to.be.instanceOf(FormData)
+    const payloadJson = JSON.parse(init.body.get('payload_json'))
+    expect(payloadJson.embeds[0].image.url).to.equal('attachment://cover.png')
+    expect(init.body.get('files[0]')).to.not.equal(null)
+  })
 })

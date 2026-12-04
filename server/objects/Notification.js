@@ -295,7 +295,8 @@ class Notification {
       embed.url = `${publicUrl}/item/${data.libraryItemId}`
     }
 
-    const coverUrl = data.coverUrl && /^https?:\/\//i.test(data.coverUrl) ? data.coverUrl : null
+    const attachmentUrl = context.attachmentFilename ? `attachment://${context.attachmentFilename}` : null
+    const coverUrl = attachmentUrl || (data.coverUrl && /^https?:\/\//i.test(data.coverUrl) ? data.coverUrl : null)
     if (coverUrl && this.coverStyle !== 'none') {
       if (this.coverStyle === 'thumbnail') {
         embed.thumbnail = { url: coverUrl }
