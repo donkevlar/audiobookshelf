@@ -75,6 +75,37 @@
       </div>
     </div>
 
+    <!-- Playback Speed Popover -->
+    <div
+      v-if="showSpeedMenu && activeAudioSource === 'embedded'"
+      class="fixed right-4 sm:right-8 z-40 w-64 rounded-lg bg-bg text-white border border-white/20 shadow-2xl p-3"
+      :style="{ bottom: `${(readAlongBarHeight || 64) + 12}px` }"
+    >
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
+        <span class="text-xs font-semibold uppercase tracking-wide text-gray-300">Playback Speed</span>
+        <button type="button" aria-label="Close speed menu" class="p-0.5 hover:text-white text-gray-400 cursor-pointer" @click="showSpeedMenu = false">
+          <span class="material-symbols text-lg">close</span>
+        </button>
+      </div>
+      <div class="flex flex-wrap gap-1.5 mb-3">
+        <button
+          v-for="speed in parsedSpeedPresets"
+          :key="`spd-${speed}`"
+          type="button"
+          class="px-2.5 py-1 rounded text-xs font-mono border cursor-pointer"
+          :class="Math.abs(embeddedPlaybackRate - speed) < 0.001 ? 'bg-purple-600 border-purple-400 text-white font-semibold' : 'bg-white/5 border-white/15 hover:bg-white/15 text-gray-200'"
+          @click="setEmbeddedPlaybackRate(speed)"
+        >
+          {{ speed }}x
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+        <button type="button" aria-label="Decrease playback speed" class="px-2 py-1 rounded bg-white/10 hover:bg-white/20 font-mono text-xs cursor-pointer" @click="nudgeEmbeddedSpeed(-0.05)">-0.05</button>
+        <span class="font-mono text-sm font-semibold text-white">{{ embeddedPlaybackRate }}x</span>
+        <button type="button" aria-label="Increase playback speed" class="px-2 py-1 rounded bg-white/10 hover:bg-white/20 font-mono text-xs cursor-pointer" @click="nudgeEmbeddedSpeed(0.05)">+0.05</button>
+      </div>
+    </div>
+
     <!-- EPUB3 Read-Along Sync Control Bar -->
     <div
       v-if="hasReadAlongBar"
@@ -214,12 +245,14 @@
         <button
           v-if="activeAudioSource === 'embedded'"
           type="button"
-          aria-label="Cycle playback speed"
-          class="px-2 py-1 rounded bg-white/10 hover:bg-white/20 font-mono cursor-pointer"
-          title="Cycle playback speed"
-          @click="onTransportClick($event, cycleEmbeddedSpeed)"
+          aria-label="Playback speed menu"
+          :aria-expanded="String(showSpeedMenu)"
+          class="px-2 py-1 rounded border font-mono cursor-pointer flex items-center gap-0.5"
+          :class="showSpeedMenu ? 'bg-purple-600/40 border-purple-400 text-white' : 'bg-white/10 border-white/15 hover:bg-white/20'"
+          title="Playback speed"
+          @click="onTransportClick($event, toggleSpeedMenu)"
         >
-          {{ embeddedPlaybackRate }}x
+          <span>{{ embeddedPlaybackRate }}x</span>
         </button>
 
         <button
@@ -279,7 +312,7 @@
 import ePub from 'epubjs'
 import Epub3OverlaySync, { normalizeHref } from '@/players/Epub3OverlaySync'
 
-const EMBEDDED_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
+const DEFAULT_SPEED_PRESETS = [1, 1.2, 1.25, 1.5]
 
 const USER_HIGHLIGHT_SWATCHES = [
   { id: 'yellow', label: 'Yellow', hex: '#facc15', fill: 'rgba(250, 204, 21, 0.38)' },
@@ -324,7 +357,8 @@ export default {
         spread: 'auto',
         textStroke: 0,
         readAlongHighlight: true,
-        readAlongHighlightColor: 'purple'
+        readAlongHighlightColor: 'purple',
+        readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
       },
 
       // User passage highlights
@@ -341,6 +375,7 @@ export default {
       highlightedEl: null,
       autoFollow: true,
       showChapterPicker: false,
+      showSpeedMenu: false,
       isNavigatingToCue: false,
       pendingNavCue: null,
       suppressRelocated: false,
@@ -443,6 +478,20 @@ export default {
     },
     embeddedTotalDuration() {
       return this.overlaySync?.totalDuration || 0
+    },
+    parsedSpeedPresets() {
+      const raw = this.ereaderSettings.readAlongSpeedPresets
+      if (typeof raw === 'string' && raw.trim()) {
+        const parsed = raw
+          .split(',')
+          .map((v) => Number(v.trim()))
+          .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 3)
+          .map((n) => Number(n.toFixed(2)))
+        if (parsed.length) {
+          return Array.from(new Set(parsed)).sort((a, b) => a - b)
+        }
+      }
+      return DEFAULT_SPEED_PRESETS
     },
     audioChapters() {
       if (!this.overlaySync) return []
@@ -862,6 +911,10 @@ export default {
     keyUp(e) {
       const code = e.keyCode || e.which
       if (code === 27) {
+        if (this.showSpeedMenu) {
+          this.showSpeedMenu = false
+          return
+        }
         if (this.showChapterPicker) {
           this.showChapterPicker = false
           return
@@ -1310,12 +1363,24 @@ export default {
       this.seekEmbeddedToGlobalTime(targetTime, this.embeddedPlaying)
     },
 
-    cycleEmbeddedSpeed() {
-      const idx = EMBEDDED_SPEEDS.indexOf(this.embeddedPlaybackRate)
-      this.embeddedPlaybackRate = EMBEDDED_SPEEDS[(idx + 1) % EMBEDDED_SPEEDS.length]
+    toggleSpeedMenu() {
+      this.showChapterPicker = false
+      this.showSpeedMenu = !this.showSpeedMenu
+    },
+
+    setEmbeddedPlaybackRate(rate) {
+      const clamped = Math.max(0.5, Math.min(3, Number(Number(rate).toFixed(2)) || 1))
+      this.embeddedPlaybackRate = clamped
+      try {
+        localStorage.setItem('epub3PlaybackRate', String(clamped))
+      } catch {}
       if (this.$refs.epub3Audio) {
-        this.$refs.epub3Audio.playbackRate = this.embeddedPlaybackRate
+        this.$refs.epub3Audio.playbackRate = clamped
       }
+    },
+
+    nudgeEmbeddedSpeed(delta) {
+      this.setEmbeddedPlaybackRate((Number(this.embeddedPlaybackRate) || 1) + delta)
     },
 
     seekRelative(deltaSeconds) {
@@ -1625,6 +1690,9 @@ export default {
         if (this.showChapterPicker) {
           this.showChapterPicker = false
         }
+        if (this.showSpeedMenu) {
+          this.showSpeedMenu = false
+        }
         if (!this.overlaySync || !this.overlaySync.hasCues) return
         if (event.target?.closest?.('a[href]')) return
         const selection = view.window?.getSelection?.()
@@ -1852,6 +1920,12 @@ export default {
   mounted() {
     this.windowWidth = window.innerWidth
     this.windowHeight = window.innerHeight
+    try {
+      const savedRate = Number(localStorage.getItem('epub3PlaybackRate'))
+      if (Number.isFinite(savedRate) && savedRate >= 0.5 && savedRate <= 3) {
+        this.embeddedPlaybackRate = Number(savedRate.toFixed(2))
+      }
+    } catch {}
     window.addEventListener('resize', this.resize)
     this.$eventBus.$on('playback-current-time', this.onAudiobookCurrentTime)
     this.initEpub()

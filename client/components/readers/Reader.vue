@@ -158,11 +158,20 @@
           </div>
           <ui-toggle-switch v-model="ereaderSettings.readAlongHighlight" @input="settingsUpdated" />
         </div>
-        <div v-if="ereaderSettings.readAlongHighlight" class="flex items-center">
+        <div v-if="ereaderSettings.readAlongHighlight" class="flex items-center mb-4">
           <div class="w-40">
             <p class="text-base">{{ $strings.LabelEpub3HighlightColor }}:</p>
           </div>
           <ui-toggle-btns v-model="ereaderSettings.readAlongHighlightColor" :items="highlightColorItems" @input="settingsUpdated" />
+        </div>
+        <div class="flex items-center pt-3 border-t border-white/10">
+          <div class="w-40">
+            <p class="text-base">Speed Presets:</p>
+          </div>
+          <div class="flex-1">
+            <ui-text-input v-model="ereaderSettings.readAlongSpeedPresets" placeholder="1, 1.2, 1.25, 1.5" class="w-full text-sm" @blur="settingsUpdated" />
+            <p class="text-xs text-gray-400 mt-1">Comma-separated playback speeds (e.g. 1, 1.2, 1.25, 1.5)</p>
+          </div>
         </div>
       </div>
     </modals-modal>
@@ -196,7 +205,8 @@ export default {
         spread: 'auto',
         textStroke: 0,
         readAlongHighlight: true,
-        readAlongHighlightColor: 'purple'
+        readAlongHighlightColor: 'purple',
+        readAlongSpeedPresets: '1, 1.2, 1.25, 1.5'
       }
     }
   },
