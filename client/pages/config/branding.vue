@@ -28,12 +28,37 @@
               <div class="flex-1">
                 <ui-text-input-with-label v-model="form.brandingLogoUrl" label="Custom Logo / Favicon URL (Optional)" placeholder="https://example.com/logo.png or /custom-logo.png" :maxlength="500" @input="onLogoInput" />
                 <p v-if="logoUrlError" class="text-xs text-error mt-1">{{ logoUrlError }}</p>
-                <p v-else class="text-xs text-gray-400 mt-1">Supports <code>http(s)://</code> URLs or relative paths starting with <code>/</code>. Leave blank to use the default icon.</p>
+                <p v-else class="text-xs text-gray-400 mt-1">Supports <code>http(s)://</code> URLs or relative paths starting with <code>/</code>, or upload an icon file below.</p>
+                <div class="flex flex-wrap items-center gap-2 mt-2.5">
+                  <input ref="iconFileInput" type="file" accept=".png,.webp,.jpg,.jpeg,.ico,image/png,image/webp,image/jpeg,image/x-icon" class="hidden" @change="onIconFileSelected" />
+                  <ui-btn small color="bg-primary" :loading="uploadingIcon" :disabled="saving || removingIcon" @click="triggerIconUpload">
+                    <span class="flex items-center gap-1.5">
+                      <span class="material-symbols text-base">upload</span>
+                      Upload Icon
+                    </span>
+                  </ui-btn>
+                  <ui-btn v-if="form.brandingLogoUrl" small color="bg-primary" :loading="removingIcon" :disabled="saving || uploadingIcon" @click="removeIcon">
+                    Remove Icon
+                  </ui-btn>
+                </div>
               </div>
               <div class="mt-6 w-12 h-12 rounded-lg bg-primary border border-white/15 flex items-center justify-center shrink-0 overflow-hidden">
                 <img v-if="previewLogoSrc && !previewLogoFailed" :src="previewLogoSrc" alt="Logo preview" class="w-9 h-9 object-contain" @error="previewLogoFailed = true" />
                 <img v-else src="~static/icon.svg" alt="Default logo" class="w-9 h-9 object-contain opacity-80" />
               </div>
+            </div>
+
+            <div class="mt-3 p-3 rounded-lg bg-bg/70 border border-white/10 text-xs text-gray-300 space-y-1">
+              <p class="font-semibold text-gray-200 flex items-center gap-1.5">
+                <span class="material-symbols text-sm text-yellow-400">info</span>
+                Icon Guidelines
+              </p>
+              <ul class="list-disc list-inside space-y-0.5 text-gray-300">
+                <li><strong>Recommended size:</strong> <code>128×128</code> to <code>512×512 px</code> (square <code>1:1</code> aspect ratio works best for both the app bar and browser favicon).</li>
+                <li><strong>Supported formats:</strong> <code>PNG</code> (recommended with transparent background), <code>WebP</code>, <code>JPG</code>, or <code>ICO</code>.</li>
+                <li><strong>Max file size:</strong> <code>2 MB</code>.</li>
+                <li><strong>Visibility tip:</strong> Use a crisp, high-contrast mark that stays legible at <code>32–40 px</code> (top bar) and <code>16 px</code> (browser tab) on dark backgrounds. Uploaded icons are saved in <code>/metadata/branding</code> and persist across container restarts.</li>
+              </ul>
             </div>
           </div>
         </div>
@@ -207,6 +232,8 @@ export default {
     return {
       presets: BRANDING_PRESETS,
       saving: false,
+      uploadingIcon: false,
+      removingIcon: false,
       previewLogoFailed: false,
       form: {
         brandingTitle: DEFAULT_BRANDING.title,
@@ -325,6 +352,66 @@ export default {
     onLogoInput() {
       this.previewLogoFailed = false
       this.previewDraft()
+    },
+    triggerIconUpload() {
+      if (this.$refs.iconFileInput) {
+        this.$refs.iconFileInput.value = ''
+        this.$refs.iconFileInput.click()
+      }
+    },
+    async onIconFileSelected(event) {
+      const file = event?.target?.files?.[0]
+      if (!file) return
+
+      if (file.size > 2 * 1024 * 1024) {
+        this.$toast.error('Icon file must be 2 MB or smaller')
+        return
+      }
+
+      const formData = new FormData()
+      formData.append('icon', file)
+
+      this.uploadingIcon = true
+      try {
+        const res = await this.$axios.$post('/api/settings/branding/icon', formData)
+        if (res?.serverSettings) {
+          this.$store.commit('setServerSettings', res.serverSettings)
+        }
+        this.form.brandingLogoUrl = res?.logoUrl || ''
+        this.previewLogoFailed = false
+        this.previewDraft()
+        this.$toast.success('Branding icon uploaded')
+      } catch (error) {
+        console.error('Failed to upload branding icon', error)
+        this.$toast.error(error?.response?.data || 'Failed to upload branding icon')
+      } finally {
+        this.uploadingIcon = false
+      }
+    },
+    async removeIcon() {
+      const current = (this.form.brandingLogoUrl || '').trim()
+      if (current.startsWith('/public/branding/icon')) {
+        this.removingIcon = true
+        try {
+          const res = await this.$axios.$delete('/api/settings/branding/icon')
+          if (res?.serverSettings) {
+            this.$store.commit('setServerSettings', res.serverSettings)
+          }
+          this.form.brandingLogoUrl = ''
+          this.previewLogoFailed = false
+          this.previewDraft()
+          this.$toast.success('Branding icon removed')
+        } catch (error) {
+          console.error('Failed to remove branding icon', error)
+          this.$toast.error(error?.response?.data || 'Failed to remove branding icon')
+        } finally {
+          this.removingIcon = false
+        }
+      } else {
+        this.form.brandingLogoUrl = ''
+        this.previewLogoFailed = false
+        this.previewDraft()
+      }
     },
     selectScheme(schemeId) {
       this.form.brandingColorScheme = schemeId

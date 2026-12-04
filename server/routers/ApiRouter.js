@@ -11,7 +11,7 @@ const date = require('../libs/dateAndTime')
 
 const CacheManager = require('../managers/CacheManager')
 const RssFeedManager = require('../managers/RssFeedManager')
-const { fileUploadParser, requireUploadPermission } = require('../utils/fileUploadMiddleware')
+const { fileUploadParser, requireUploadPermission, requireAdminPermission } = require('../utils/fileUploadMiddleware')
 
 const LibraryController = require('../controllers/LibraryController')
 const UserController = require('../controllers/UserController')
@@ -355,6 +355,8 @@ class ApiRouter {
     this.router.post('/upload', requireUploadPermission, fileUploadParser, MiscController.handleUpload.bind(this))
     this.router.get('/tasks', MiscController.getTasks.bind(this))
     this.router.patch('/settings', MiscController.updateServerSettings.bind(this))
+    this.router.post('/settings/branding/icon', requireAdminPermission, fileUploadParser, MiscController.uploadBrandingIcon.bind(this))
+    this.router.delete('/settings/branding/icon', requireAdminPermission, MiscController.deleteBrandingIcon.bind(this))
     this.router.patch('/sorting-prefixes', MiscController.updateSortingPrefixes.bind(this))
     this.router.post('/authorize', MiscController.authorize.bind(this))
     this.router.get('/tags', MiscController.getAllTags.bind(this))

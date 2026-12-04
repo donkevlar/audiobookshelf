@@ -1,6 +1,52 @@
+const fs = require('fs')
+const os = require('os')
+const Path = require('path')
 const { expect } = require('chai')
 const ServerSettings = require('../../../server/objects/settings/ServerSettings')
 const { normalizeAndValidateHomeShelves } = require('../../../server/utils/homeShelves')
+const Database = require('../../../server/Database')
+const SocketAuthority = require('../../../server/SocketAuthority')
+const MiscController = require('../../../server/controllers/MiscController')
+
+// Minimal valid 1x1 transparent PNG bytes
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64'
+)
+
+function createMockRes() {
+  const res = {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    sentFile: null,
+    status(code) {
+      this.statusCode = code
+      return this
+    },
+    sendStatus(code) {
+      this.statusCode = code
+      return this
+    },
+    send(payload) {
+      this.body = payload
+      return this
+    },
+    json(payload) {
+      this.body = payload
+      return this
+    },
+    set(headersObj) {
+      Object.assign(this.headers, headersObj)
+      return this
+    },
+    sendFile(filePath, cb) {
+      this.sentFile = filePath
+      if (cb) cb()
+    }
+  }
+  return res
+}
 
 describe('Branding & Home Shelves Validation', () => {
   describe('ServerSettings branding validation', () => {
@@ -114,6 +160,137 @@ describe('Branding & Home Shelves Validation', () => {
         ).error
       ).to.be.a('string')
       expect(normalizeAndValidateHomeShelves([{ id: 'discover', kind: 'builtin', enabled: true, limit: 99 }], 'book').error).to.be.a('string')
+    })
+  })
+
+  describe('MiscController branding icon upload/delete/serve', () => {
+    let tmpMetaDir
+    let prevMetadataPath
+    let prevServerSettings
+    let prevUpdateServerSettings
+    let prevEmitter
+
+    beforeEach(() => {
+      tmpMetaDir = fs.mkdtempSync(Path.join(os.tmpdir(), 'abs-branding-icon-test-'))
+      prevMetadataPath = global.MetadataPath
+      prevServerSettings = Database.serverSettings
+      prevUpdateServerSettings = Database.updateServerSettings
+      prevEmitter = SocketAuthority.emitter
+
+      global.MetadataPath = tmpMetaDir
+      Database.serverSettings = new ServerSettings()
+      Database.updateServerSettings = async () => {}
+      SocketAuthority.emitter = () => {}
+    })
+
+    afterEach(() => {
+      global.MetadataPath = prevMetadataPath
+      Database.serverSettings = prevServerSettings
+      Database.updateServerSettings = prevUpdateServerSettings
+      SocketAuthority.emitter = prevEmitter
+      fs.rmSync(tmpMetaDir, { recursive: true, force: true })
+    })
+
+    it('uploads a valid PNG icon to MetadataPath/branding, updates brandingLogoUrl, and cleans up temp file', async () => {
+      const tmpUpload = Path.join(tmpMetaDir, 'tmp-valid.png')
+      fs.writeFileSync(tmpUpload, PNG_1X1)
+
+      const req = {
+        user: { username: 'admin', isAdminOrUp: true },
+        files: {
+          icon: {
+            size: PNG_1X1.length,
+            tempFilePath: tmpUpload
+          }
+        }
+      }
+      const res = createMockRes()
+
+      await MiscController.uploadBrandingIcon(req, res)
+      expect(res.statusCode).to.equal(200)
+      expect(res.body.logoUrl).to.match(/^\/public\/branding\/icon\?v=\d+$/)
+      expect(Database.serverSettings.brandingLogoUrl).to.equal(res.body.logoUrl)
+      expect(fs.existsSync(Path.join(tmpMetaDir, 'branding', 'icon.png'))).to.be.true
+      expect(fs.existsSync(tmpUpload)).to.be.false
+    })
+
+    it('rejects spoofed SVG bytes disguised as .png and cleans up temp file', async () => {
+      const tmpUpload = Path.join(tmpMetaDir, 'tmp-spoof.png')
+      const svgPayload = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')
+      fs.writeFileSync(tmpUpload, svgPayload)
+
+      const req = {
+        user: { username: 'admin', isAdminOrUp: true },
+        files: {
+          icon: {
+            size: svgPayload.length,
+            tempFilePath: tmpUpload
+          }
+        }
+      }
+      const res = createMockRes()
+
+      await MiscController.uploadBrandingIcon(req, res)
+      expect(res.statusCode).to.equal(400)
+      expect(fs.existsSync(tmpUpload)).to.be.false
+      expect(fs.existsSync(Path.join(tmpMetaDir, 'branding', 'icon.png'))).to.be.false
+    })
+
+    it('rejects oversized icon files (> 2 MB) and cleans up temp file', async () => {
+      const tmpUpload = Path.join(tmpMetaDir, 'tmp-large.png')
+      fs.writeFileSync(tmpUpload, PNG_1X1)
+
+      const req = {
+        user: { username: 'admin', isAdminOrUp: true },
+        files: {
+          icon: {
+            size: 2 * 1024 * 1024 + 1,
+            tempFilePath: tmpUpload
+          }
+        }
+      }
+      const res = createMockRes()
+
+      await MiscController.uploadBrandingIcon(req, res)
+      expect(res.statusCode).to.equal(400)
+      expect(fs.existsSync(tmpUpload)).to.be.false
+    })
+
+    it('rejects non-admin icon uploads with 403', async () => {
+      const req = {
+        user: { username: 'listener', isAdminOrUp: false },
+        files: {}
+      }
+      const res = createMockRes()
+
+      await MiscController.uploadBrandingIcon(req, res)
+      expect(res.statusCode).to.equal(403)
+    })
+
+    it('serves uploaded icon with nosniff and sandbox CSP headers, returns 404 when missing, and deletes cleanly', async () => {
+      const missRes = createMockRes()
+      await MiscController.getBrandingIcon({ query: {} }, missRes)
+      expect(missRes.statusCode).to.equal(404)
+
+      const brandingDir = Path.join(tmpMetaDir, 'branding')
+      fs.mkdirSync(brandingDir, { recursive: true })
+      const iconPath = Path.join(brandingDir, 'icon.png')
+      fs.writeFileSync(iconPath, PNG_1X1)
+      Database.serverSettings.update({ brandingLogoUrl: '/public/branding/icon?v=123' })
+
+      const hitRes = createMockRes()
+      await MiscController.getBrandingIcon({ query: { v: '123' } }, hitRes)
+      expect(hitRes.sentFile).to.equal(iconPath)
+      expect(hitRes.headers['Content-Type']).to.equal('image/png')
+      expect(hitRes.headers['X-Content-Type-Options']).to.equal('nosniff')
+      expect(hitRes.headers['Content-Security-Policy']).to.equal("default-src 'none'; sandbox")
+
+      const delReq = { user: { username: 'admin', isAdminOrUp: true } }
+      const delRes = createMockRes()
+      await MiscController.deleteBrandingIcon(delReq, delRes)
+      expect(delRes.statusCode).to.equal(200)
+      expect(fs.existsSync(iconPath)).to.be.false
+      expect(Database.serverSettings.brandingLogoUrl).to.be.null
     })
   })
 })

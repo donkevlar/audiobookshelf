@@ -6,6 +6,22 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.3',
+    version: '2.38.0+epub3.3',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-03T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Branding Icon Upload & Guidelines:** Upload \`PNG\`, \`WebP\`, \`JPG\`, or \`ICO\` icons (max \`2 MB\`) directly in **Settings → Branding** (stored in \`/metadata/branding\` and served via \`/public/branding/icon\` with magic-byte validation) alongside clear dimension/format guidelines.
+
+### Fixed
+- **Customize Home Modal Layering:** Fixed \`Modal.vue\` \`zIndex\` stacking so Customize Home renders properly above book rows, the app bar, and Library Settings.`
+  },
+  {
     name: 'v2.38.0+epub3.2',
     version: '2.38.0+epub3.2',
     isFork: true,

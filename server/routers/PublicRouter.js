@@ -1,6 +1,7 @@
 const express = require('express')
 const ShareController = require('../controllers/ShareController')
 const SessionController = require('../controllers/SessionController')
+const MiscController = require('../controllers/MiscController')
 
 class PublicRouter {
   constructor(playbackSessionManager) {
@@ -19,6 +20,7 @@ class PublicRouter {
     this.router.get('/share/:slug/download', ShareController.downloadMediaItemShare.bind(this))
     this.router.patch('/share/:slug/progress', ShareController.updateMediaItemShareProgress.bind(this))
     this.router.get('/session/:id/track/:index', SessionController.getTrack.bind(this))
+    this.router.get('/branding/icon', MiscController.getBrandingIcon.bind(this))
   }
 }
 module.exports = PublicRouter

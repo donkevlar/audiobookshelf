@@ -1,10 +1,14 @@
 const Sequelize = require('sequelize')
 const Path = require('path')
+const nodeFs = require('fs')
 const { Request, Response } = require('express')
 const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
 const Watcher = require('../Watcher')
+
+const fs = require('../libs/fsExtra')
+const imageType = require('../libs/imageType')
 
 const libraryItemFilters = require('../utils/queries/libraryItemFilters')
 const cron = require('../libs/nodeCron')
@@ -16,6 +20,14 @@ const { sanitize } = require('../utils/htmlSanitizer')
 
 const TaskManager = require('../managers/TaskManager')
 const adminStats = require('../utils/queries/adminStats')
+
+const BRANDING_ICON_MAX_BYTES = 2 * 1024 * 1024 // 2 MB
+const BRANDING_ICON_EXTS = {
+  png: 'image/png',
+  webp: 'image/webp',
+  jpg: 'image/jpeg',
+  ico: 'image/x-icon'
+}
 
 /**
  * @typedef RequestUserObject
@@ -832,6 +844,159 @@ class MiscController {
 
     res.json({
       currentDailyLogs: Logger.logManager.getMostRecentCurrentDailyLogs()
+    })
+  }
+
+  /**
+   * POST: /api/settings/branding/icon
+   * Admin-only. Upload a custom PNG, WebP, JPG, or ICO branding icon (max 2 MB) to MetadataPath/branding.
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async uploadBrandingIcon(req, res) {
+    if (!req.user?.isAdminOrUp) {
+      Logger.warn(`[MiscController] Non-admin user "${req.user?.username || 'unknown'}" attempted to upload branding icon`)
+      return res.sendStatus(403)
+    }
+
+    const rawFile = req.files?.icon || req.files?.file
+    const file = Array.isArray(rawFile) ? rawFile[0] : rawFile
+    if (!file) {
+      return res.status(400).send('No icon file uploaded')
+    }
+
+    const tempFilePath = file.tempFilePath
+    try {
+      const size = Number(file.size ?? file.data?.length ?? 0)
+      if (!size || size > BRANDING_ICON_MAX_BYTES) {
+        return res.status(400).send('Icon file must be 2 MB or smaller')
+      }
+
+      let headerBuffer = null
+      if (tempFilePath && (await fs.pathExists(tempFilePath))) {
+        const fh = await nodeFs.promises.open(tempFilePath, 'r')
+        try {
+          const buf = Buffer.alloc(4100)
+          const { bytesRead } = await fh.read(buf, 0, 4100, 0)
+          headerBuffer = buf.subarray(0, bytesRead)
+        } finally {
+          await fh.close()
+        }
+      } else if (Buffer.isBuffer(file.data)) {
+        headerBuffer = file.data.subarray(0, 4100)
+      }
+
+      const detected = headerBuffer ? imageType(headerBuffer) : null
+      if (!detected || !Object.prototype.hasOwnProperty.call(BRANDING_ICON_EXTS, detected.ext)) {
+        return res.status(400).send('Unsupported image format. Please upload a PNG, WebP, JPG, or ICO file.')
+      }
+
+      const brandingDir = Path.join(global.MetadataPath, 'branding')
+      await fs.ensureDir(brandingDir)
+
+      for (const ext of Object.keys(BRANDING_ICON_EXTS)) {
+        await fs.remove(Path.join(brandingDir, `icon.${ext}`)).catch(() => {})
+      }
+
+      const destPath = Path.join(brandingDir, `icon.${detected.ext}`)
+      if (tempFilePath && (await fs.pathExists(tempFilePath))) {
+        await fs.move(tempFilePath, destPath, { overwrite: true })
+      } else if (typeof file.mv === 'function') {
+        await file.mv(destPath)
+      } else if (Buffer.isBuffer(file.data)) {
+        await fs.writeFile(destPath, file.data)
+      } else {
+        return res.status(400).send('Unable to read uploaded icon file')
+      }
+
+      const logoUrl = `/public/branding/icon?v=${Date.now()}`
+      Database.serverSettings.update({ brandingLogoUrl: logoUrl })
+      await Database.updateServerSettings()
+      SocketAuthority.emitter('server_settings_updated', Database.serverSettings.toJSONForBrowser())
+
+      return res.json({
+        logoUrl,
+        serverSettings: Database.serverSettings.toJSONForBrowser()
+      })
+    } catch (error) {
+      Logger.error(`[MiscController] Failed to upload branding icon`, error)
+      return res.status(500).send('Failed to save branding icon')
+    } finally {
+      if (tempFilePath) {
+        await fs.remove(tempFilePath).catch(() => {})
+      }
+    }
+  }
+
+  /**
+   * DELETE: /api/settings/branding/icon
+   * Admin-only. Delete uploaded branding icon from MetadataPath/branding.
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async deleteBrandingIcon(req, res) {
+    if (!req.user?.isAdminOrUp) {
+      Logger.warn(`[MiscController] Non-admin user "${req.user?.username || 'unknown'}" attempted to delete branding icon`)
+      return res.sendStatus(403)
+    }
+
+    const brandingDir = Path.join(global.MetadataPath, 'branding')
+    for (const ext of Object.keys(BRANDING_ICON_EXTS)) {
+      await fs.remove(Path.join(brandingDir, `icon.${ext}`)).catch(() => {})
+    }
+
+    if (Database.serverSettings.brandingLogoUrl?.startsWith('/public/branding/icon')) {
+      Database.serverSettings.update({ brandingLogoUrl: null })
+      await Database.updateServerSettings()
+      SocketAuthority.emitter('server_settings_updated', Database.serverSettings.toJSONForBrowser())
+    }
+
+    return res.json({
+      serverSettings: Database.serverSettings.toJSONForBrowser()
+    })
+  }
+
+  /**
+   * GET: /public/branding/icon
+   * Serves the uploaded branding icon unauthenticated for appbar, login page, and favicon.
+   *
+   * @param {Request} req
+   * @param {Response} res
+   */
+  async getBrandingIcon(req, res) {
+    const brandingDir = Path.join(global.MetadataPath, 'branding')
+    let foundPath = null
+    let foundMime = null
+
+    for (const [ext, mime] of Object.entries(BRANDING_ICON_EXTS)) {
+      const candidate = Path.join(brandingDir, `icon.${ext}`)
+      if (await fs.pathExists(candidate)) {
+        foundPath = candidate
+        foundMime = mime
+        break
+      }
+    }
+
+    if (!foundPath) {
+      return res.sendStatus(404)
+    }
+
+    res.set({
+      'Content-Type': foundMime,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': req.query?.v ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
+    })
+
+    return new Promise((resolve) => {
+      res.sendFile(foundPath, (err) => {
+        if (err && !res.headersSent) {
+          res.sendStatus(500)
+        }
+        resolve()
+      })
     })
   }
 }

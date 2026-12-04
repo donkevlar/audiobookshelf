@@ -38,6 +38,22 @@ function requireUploadPermission(req, res, next) {
 module.exports.requireUploadPermission = requireUploadPermission
 
 /**
+ * Reject non-admin users before the multipart parser writes temp files.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
+function requireAdminPermission(req, res, next) {
+  if (!req.user?.isAdminOrUp) {
+    Logger.warn(`User "${req.user?.username || 'unknown'}" attempted admin upload without permission`)
+    return res.sendStatus(403)
+  }
+  next()
+}
+module.exports.requireAdminPermission = requireAdminPermission
+
+/**
  * Remove leftover upload temp files (tmp-*) from metadata/tmp.
  * Comic extraction uses the same directory with other names; those stay.
  *

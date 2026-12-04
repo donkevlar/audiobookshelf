@@ -23,6 +23,21 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.3] — 2026-12-03
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest` / `donkevlar/audiobookshelf:2.38.0-epub3.3`
+
+### Added
+- **Branding Icon File Upload & Guidelines (`/config/branding`)**:
+  - Upload a custom `PNG`, `WebP`, `JPG`, or `ICO` icon (up to `2 MB`) directly in the Branding Identity section (`POST /api/settings/branding/icon`, `DELETE /api/settings/branding/icon`), persisted under `/metadata/branding` and served publicly at `/public/branding/icon` with strict magic-byte validation and `nosniff` + sandbox CSP headers.
+  - Added clear in-page **Icon Guidelines** (recommended `128×128` to `512×512 px` square `1:1` dimensions, accepted formats, `2 MB` size limit, and visibility tips).
+
+### Fixed
+- **Customize Home Modal Stacking (`Modal.vue`)**: Fixed `zIndex` being applied via a dynamic Tailwind class (`z-${zIndex}`) that Tailwind v4 JIT did not emit for `z-70`, binding inline `:style="{ zIndex: zIndex }"` instead so the Customize Home modal renders cleanly above book rows, app bar, and Library Settings.
+
+---
+
 ## [v2.38.0+epub3.2] — 2026-12-03
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
