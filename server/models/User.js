@@ -628,7 +628,10 @@ class User extends Model {
       permissions: permissions,
       librariesAccessible: [...librariesAccessible],
       itemTagsSelected: [...itemTagsSelected],
-      hasOpenIDLink: !!this.authOpenIDSub
+      hasOpenIDLink: !!this.authOpenIDSub,
+      brandingColorScheme: this.extraData?.brandingColorScheme || null,
+      brandingCustomColors: this.extraData?.brandingCustomColors || null,
+      homeShelvesByLibrary: this.extraData?.homeShelvesByLibrary || {}
     }
     if (minimal) {
       delete json.mediaProgress

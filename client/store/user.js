@@ -78,6 +78,10 @@ export const getters = {
   },
   getSizeMultiplier: (state) => {
     return state.settings.bookshelfCoverSize / 120
+  },
+  getUserHomeShelvesForLibrary: (state) => (libraryId) => {
+    if (!libraryId || !state.user?.homeShelvesByLibrary) return null
+    return state.user.homeShelvesByLibrary[libraryId] || null
   }
 }
 

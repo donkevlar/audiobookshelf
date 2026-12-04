@@ -7,6 +7,8 @@ const { sort } = require('../libs/fastSort')
 const { toNumber, isNullOrNaN, isUUID } = require('../utils/index')
 const userStats = require('../utils/queries/userStats')
 const parseUserAgent = require('../utils/parsers/parseUserAgent')
+const ServerSettings = require('../objects/settings/ServerSettings')
+const { normalizeAndValidateHomeShelves } = require('../utils/homeShelves')
 
 /**
  * @typedef RequestUserObject
@@ -652,6 +654,94 @@ class MeController {
     }
     const data = await userStats.getStatsForYear(req.user.id, year)
     res.json(data)
+  }
+
+  /**
+   * PATCH: /api/me/branding
+   * Update the current user's personal color scheme override (when allowed by server admin).
+   * Pass `{ colorScheme: null }` or `{ colorScheme: 'server-default' }` to revert to server default.
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async updateUserBranding(req, res) {
+    if (global.ServerSettings?.brandingAllowUserColorOverride === false && !req.user.isAdminOrUp) {
+      return res.status(403).send('User color theme customization is disabled by the server administrator')
+    }
+
+    const rawScheme = req.body?.colorScheme
+    const rawCustom = req.body?.customColors
+
+    const nextExtra = { ...(req.user.extraData || {}) }
+
+    if (rawScheme === null || rawScheme === '' || rawScheme === 'server-default') {
+      delete nextExtra.brandingColorScheme
+      delete nextExtra.brandingCustomColors
+    } else {
+      const validationPayload = {
+        brandingColorScheme: rawScheme,
+        brandingCustomColors: rawCustom === undefined ? nextExtra.brandingCustomColors || null : rawCustom
+      }
+      const err = ServerSettings.validateBrandingUpdate(validationPayload)
+      if (err) {
+        Logger.error(`[MeController] Invalid user branding update: ${err}`)
+        return res.status(400).send(err)
+      }
+      nextExtra.brandingColorScheme = validationPayload.brandingColorScheme
+      nextExtra.brandingCustomColors = validationPayload.brandingColorScheme === 'custom' ? validationPayload.brandingCustomColors : null
+    }
+
+    req.user.extraData = nextExtra
+    req.user.changed('extraData', true)
+    await req.user.save()
+
+    const userJson = req.user.toOldJSONForBrowser()
+    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    res.json({ user: userJson })
+  }
+
+  /**
+   * PATCH: /api/me/libraries/:id/home-shelves
+   * Update the current user's personal Home shelves layout for a library (when allowed by admin).
+   * Pass `{ homeShelves: null }` to revert to the library's admin default layout.
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async updateUserLibraryHomeShelves(req, res) {
+    const library = await Database.libraryModel.findByPk(req.params.id)
+    if (!library) {
+      return res.status(404).send('Library not found')
+    }
+    if (!req.user.checkCanAccessLibrary(library.id)) {
+      return res.status(403).send('User does not have access to this library')
+    }
+    if ((global.ServerSettings?.allowUserHomeShelves === false || library.settings?.allowUserHomeShelves === false) && !req.user.isAdminOrUp) {
+      return res.status(403).send('User Home screen customization is disabled by the administrator')
+    }
+
+    const { homeShelves, error } = normalizeAndValidateHomeShelves(req.body?.homeShelves ?? null, library.mediaType)
+    if (error) {
+      Logger.error(`[MeController] Invalid user homeShelves update: ${error}`)
+      return res.status(400).send(error)
+    }
+
+    const nextExtra = { ...(req.user.extraData || {}) }
+    const nextMap = { ...(nextExtra.homeShelvesByLibrary || {}) }
+    if (homeShelves === null) {
+      delete nextMap[library.id]
+    } else {
+      nextMap[library.id] = homeShelves
+    }
+    nextExtra.homeShelvesByLibrary = nextMap
+
+    req.user.extraData = nextExtra
+    req.user.changed('extraData', true)
+    await req.user.save()
+
+    const userJson = req.user.toOldJSONForBrowser()
+    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    res.json({ homeShelves, user: userJson })
   }
 }
 module.exports = new MeController()

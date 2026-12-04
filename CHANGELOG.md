@@ -23,6 +23,22 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.7] — 2026-12-04
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `donkevlar/audiobookshelf:latest` / `donkevlar/audiobookshelf:2.38.0-epub3.7`
+
+### Added
+- **12 Branding Color Scheme Presets**: Added 6 new curated dark presets (`OLED Obsidian`, `Crimson Velvet`, `Amber Library`, `Ocean Abyss`, `Royal Plum`, `Solarized Dark`).
+- **Per-User Color Theme & Home Screen Customization**:
+  - Users can now choose their own personal color scheme (or custom colors) in **Account** (`PATCH /api/me/branding`) and customize their own per-library Home screen rows (`PATCH /api/me/libraries/:id/home-shelves`) with one-click reset to the server/library default.
+  - Added admin global controls (`brandingAllowUserColorOverride`, `allowUserHomeShelves`) in **Branding Settings** and a per-library **"Allow users to customize Home"** toggle in **Customize Home** (admins can toggle between editing the **Library Default** for all users or **My Home Only**).
+
+### Fixed
+- **Lite EPUB3 Cache (`?lite=1`)**: Added `.mp4` and `.webm` to stripped audio extensions so Storyteller EPUB3s with embedded `.mp4` audio strip cleanly down to a few MB for instant loading.
+
+---
+
 ## [v2.38.0+epub3.6] — 2026-12-04
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

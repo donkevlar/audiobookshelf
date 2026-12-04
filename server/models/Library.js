@@ -64,7 +64,8 @@ class Library extends Model {
         podcastSearchRegion: 'us',
         markAsFinishedPercentComplete: null,
         markAsFinishedTimeRemaining: 10,
-        homeShelves: null
+        homeShelves: null,
+        allowUserHomeShelves: true
       }
     } else {
       return {
@@ -82,7 +83,8 @@ class Library extends Model {
         markAsFinishedTimeRemaining: 10,
         epub3Folders: [],
         epub3AutoMatchExistingBooks: true,
-        homeShelves: null
+        homeShelves: null,
+        allowUserHomeShelves: true
       }
     }
   }

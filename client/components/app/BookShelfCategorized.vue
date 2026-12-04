@@ -7,7 +7,7 @@
       <template v-if="hasCustomHomeShelves">
         <p class="text-center text-2xl mb-2 py-2">No home shelves to display</p>
         <p class="text-center text-sm text-gray-400 mb-6">Your custom home layout currently has no matching or enabled shelves.</p>
-        <ui-btn v-if="userIsAdminOrUp" color="bg-primary" @click="openHomeCustomizer">Customize Home</ui-btn>
+        <ui-btn v-if="canCustomizeHome" color="bg-primary" @click="openHomeCustomizer">Customize Home</ui-btn>
       </template>
       <template v-else>
         <p class="text-center text-2xl mb-4 py-4">{{ $getString('MessageXLibraryIsEmpty', [libraryName]) }}</p>
@@ -54,7 +54,8 @@ export default {
       wrapperClientWidth: 0,
       shelves: [],
       lastItemIndexSelected: -1,
-      tempIsScanning: false
+      tempIsScanning: false,
+      lastUserHomeShelvesJson: null
     }
   },
   computed: {
@@ -65,10 +66,18 @@ export default {
       return this.$store.getters['libraries/getCurrentLibrary']
     },
     hasCustomHomeShelves() {
+      const userShelves = this.$store.state.user.user?.homeShelvesByLibrary?.[this.currentLibraryId]
+      if (Array.isArray(userShelves)) return true
       return Array.isArray(this.currentLibrary?.settings?.homeShelves)
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
+    },
+    canCustomizeHome() {
+      if (this.userIsAdminOrUp) return true
+      const globalAllowed = this.$store.state.serverSettings?.allowUserHomeShelves !== false
+      const libraryAllowed = this.currentLibrary?.settings?.allowUserHomeShelves !== false
+      return globalAllowed && libraryAllowed
     },
     currentLibraryId() {
       return this.$store.state.libraries.currentLibraryId
@@ -322,6 +331,14 @@ export default {
     userUpdated(user) {
       if (user.id !== this.$store.state.user.user.id) return
 
+      const nextHomeShelvesJson = JSON.stringify(user.homeShelvesByLibrary?.[this.currentLibraryId] || null)
+      if (!this.search && this.lastUserHomeShelvesJson !== null && nextHomeShelvesJson !== this.lastUserHomeShelvesJson) {
+        this.lastUserHomeShelvesJson = nextHomeShelvesJson
+        this.fetchCategories()
+        return
+      }
+      this.lastUserHomeShelvesJson = nextHomeShelvesJson
+
       if (user.seriesHideFromContinueListening && user.seriesHideFromContinueListening.length) {
         this.removeAllSeriesFromContinueSeries(user.seriesHideFromContinueListening)
       }
@@ -547,6 +564,7 @@ export default {
     }
   },
   mounted() {
+    this.lastUserHomeShelvesJson = JSON.stringify(this.$store.state.user.user?.homeShelvesByLibrary?.[this.currentLibraryId] || null)
     this.initListeners()
     this.$eventBus.$on('home-shelves-updated', this.homeShelvesUpdatedEvt)
     this.init()

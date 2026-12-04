@@ -30,10 +30,26 @@ const PATCHABLE_SETTINGS_KEYS = new Set([
   'brandingSubtitle',
   'brandingLogoUrl',
   'brandingColorScheme',
-  'brandingCustomColors'
+  'brandingCustomColors',
+  'brandingAllowUserColorOverride',
+  'allowUserHomeShelves'
 ])
 
-const VALID_BRANDING_SCHEMES = new Set(['default', 'midnight-slate', 'warm-espresso', 'forest-sage', 'nordic-graphite', 'deep-indigo', 'custom'])
+const VALID_BRANDING_SCHEMES = new Set([
+  'default',
+  'midnight-slate',
+  'warm-espresso',
+  'forest-sage',
+  'nordic-graphite',
+  'deep-indigo',
+  'oled-obsidian',
+  'crimson-velvet',
+  'amber-library',
+  'ocean-abyss',
+  'royal-plum',
+  'solarized-dark',
+  'custom'
+])
 const BRANDING_COLOR_KEYS = ['bg', 'primary', 'secondary', 'accent']
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
 
@@ -110,6 +126,14 @@ class ServerSettings {
       if (typeof payload.brandingColorScheme !== 'string' || !VALID_BRANDING_SCHEMES.has(payload.brandingColorScheme)) {
         return 'Invalid brandingColorScheme'
       }
+    }
+
+    if (payload.brandingAllowUserColorOverride !== undefined) {
+      payload.brandingAllowUserColorOverride = !!payload.brandingAllowUserColorOverride
+    }
+
+    if (payload.allowUserHomeShelves !== undefined) {
+      payload.allowUserHomeShelves = !!payload.allowUserHomeShelves
     }
 
     if (payload.brandingCustomColors !== undefined) {
@@ -266,6 +290,8 @@ class ServerSettings {
     this.brandingSubtitle = typeof settings.brandingSubtitle === 'string' && settings.brandingSubtitle.trim() ? settings.brandingSubtitle.trim().slice(0, 160) : null
     this.brandingLogoUrl = ServerSettings.isValidBrandingLogoUrl(settings.brandingLogoUrl) ? settings.brandingLogoUrl.trim() : null
     this.brandingColorScheme = VALID_BRANDING_SCHEMES.has(settings.brandingColorScheme) ? settings.brandingColorScheme : 'default'
+    this.brandingAllowUserColorOverride = settings.brandingAllowUserColorOverride !== false
+    this.allowUserHomeShelves = settings.allowUserHomeShelves !== false
     if (settings.brandingCustomColors && typeof settings.brandingCustomColors === 'object' && !Array.isArray(settings.brandingCustomColors)) {
       const normalized = {}
       for (const key of BRANDING_COLOR_KEYS) {
@@ -395,6 +421,8 @@ class ServerSettings {
       brandingLogoUrl: this.brandingLogoUrl,
       brandingColorScheme: this.brandingColorScheme,
       brandingCustomColors: this.brandingCustomColors,
+      brandingAllowUserColorOverride: this.brandingAllowUserColorOverride,
+      allowUserHomeShelves: this.allowUserHomeShelves,
       authLoginCustomMessage: this.authLoginCustomMessage,
       authActiveAuthMethods: this.authActiveAuthMethods,
       authOpenIDIssuerURL: this.authOpenIDIssuerURL,
@@ -447,7 +475,9 @@ class ServerSettings {
       subtitle: this.brandingSubtitle || null,
       logoUrl: this.brandingLogoUrl || null,
       colorScheme: this.brandingColorScheme || 'default',
-      customColors: this.brandingCustomColors || null
+      customColors: this.brandingCustomColors || null,
+      allowUserColorOverride: this.brandingAllowUserColorOverride !== false,
+      allowUserHomeShelves: this.allowUserHomeShelves !== false
     }
   }
 

@@ -97,7 +97,7 @@
       <template v-else-if="isHome">
         <div class="grow" />
         <button
-          v-if="userIsAdminOrUp"
+          v-if="canCustomizeHome"
           type="button"
           class="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-gray-200 hover:text-white bg-primary/60 hover:bg-primary border border-white/10 cursor-pointer transition-colors"
           title="Customize Library Home"
@@ -221,6 +221,15 @@ export default {
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
+    },
+    currentLibrary() {
+      return this.$store.getters['libraries/getCurrentLibrary']
+    },
+    canCustomizeHome() {
+      if (this.userIsAdminOrUp) return true
+      const globalAllowed = this.$store.state.serverSettings?.allowUserHomeShelves !== false
+      const libraryAllowed = this.currentLibrary?.settings?.allowUserHomeShelves !== false
+      return globalAllowed && libraryAllowed
     },
     userCanDelete() {
       return this.$store.getters['user/getUserCanDelete']

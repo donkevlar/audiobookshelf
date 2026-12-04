@@ -17,11 +17,45 @@
 
       <!-- LIST VIEW -->
       <template v-else-if="viewMode === 'list'">
+        <!-- Admin Scope Switcher -->
+        <div v-if="userIsAdminOrUp" class="px-5 sm:px-6 py-3 border-b border-white/10 bg-primary/30 flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex rounded-lg bg-bg/80 p-1 border border-white/10">
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+              :class="editScope === 'library' ? 'bg-primary text-white shadow-xs border border-white/15' : 'text-gray-400 hover:text-white'"
+              @click="setEditScope('library')"
+            >
+              Library Default (All Users)
+            </button>
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+              :class="editScope === 'personal' ? 'bg-primary text-white shadow-xs border border-white/15' : 'text-gray-400 hover:text-white'"
+              @click="setEditScope('personal')"
+            >
+              <span>My Home Only</span>
+              <span v-if="hasPersonalOverride" class="px-1.5 py-0.25 rounded text-[10px] bg-yellow-400/20 text-yellow-300 border border-yellow-400/40">Custom</span>
+            </button>
+          </div>
+
+          <div v-if="editScope === 'library'" class="flex items-center gap-2.5">
+            <span id="label-library-allow-user-home" class="text-xs text-gray-200">Allow users to customize Home</span>
+            <ui-toggle-switch v-model="allowUserHomeShelves" size="sm" labeled-by="label-library-allow-user-home" />
+          </div>
+          <p v-else class="text-xs text-gray-400">Changes here only affect your account for this library.</p>
+        </div>
+
         <div class="px-5 sm:px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p class="text-sm font-semibold text-white">{{ libraryName }} — Home Shelves</p>
+            <p class="text-sm font-semibold text-white">
+              {{ libraryName }} — {{ isPersonalScope ? 'My Home Shelves' : 'Library Default Home Shelves' }}
+            </p>
             <p class="text-xs text-gray-400">Drag to reorder, toggle shelves on/off (like Discover), or add dynamic filtered and collection rows.</p>
             <p class="text-[11px] text-gray-400 mt-0.5">Empty shelves (e.g. Continue Reading without ebook-only items in progress, Continue Series without a finished book in a series, or filters matching 0 items) are hidden automatically.</p>
+            <p v-if="userIsAdminOrUp && editScope === 'library' && !globalAllowUserHomeShelves" class="text-[11px] text-yellow-300 mt-1">
+              Note: Per-user Home customization is currently disabled globally in Branding settings.
+            </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <ui-btn small color="bg-primary" @click="openNewFilterRow">
@@ -85,7 +119,7 @@
 
         <div class="px-5 sm:px-6 py-3.5 border-t border-white/10 bg-primary/25 flex flex-wrap items-center justify-between gap-2">
           <ui-btn small color="bg-primary" :disabled="saving" @click="resetToDefault">
-            Reset to Default
+            {{ isPersonalScope ? 'Reset to Library Default' : 'Reset to Default' }}
           </ui-btn>
           <div class="flex items-center gap-2">
             <ui-btn small color="bg-primary" :disabled="saving" @click="show = false">
@@ -509,6 +543,8 @@ export default {
     return {
       loadingData: false,
       saving: false,
+      editScope: 'library', // 'library' | 'personal'
+      allowUserHomeShelves: true,
       viewMode: 'list', // 'list' | 'edit-filter' | 'edit-collection' | 'edit-builtin'
       editingIndex: -1,
       draftShelves: [],
@@ -549,6 +585,21 @@ export default {
     library() {
       const libs = this.$store.state.libraries.libraries || []
       return libs.find((lib) => lib.id === this.libraryId) || null
+    },
+    user() {
+      return this.$store.state.user.user || null
+    },
+    userIsAdminOrUp() {
+      return this.$store.getters['user/getIsAdminOrUp']
+    },
+    globalAllowUserHomeShelves() {
+      return this.$store.state.serverSettings?.allowUserHomeShelves !== false
+    },
+    isPersonalScope() {
+      return !this.userIsAdminOrUp || this.editScope === 'personal'
+    },
+    hasPersonalOverride() {
+      return Array.isArray(this.user?.homeShelvesByLibrary?.[this.libraryId])
     },
     libraryName() {
       return this.library?.name || 'Library'
@@ -638,6 +689,34 @@ export default {
         limit: null
       }))
     },
+    cloneShelvesWithBuiltins(existing) {
+      if (Array.isArray(existing) && existing.length) {
+        const cloned = JSON.parse(JSON.stringify(existing))
+        // Ensure any newly introduced built-in shelves appear (disabled) so user/admin can enable them
+        const existingBuiltinIds = new Set(cloned.filter((s) => s.kind === 'builtin').map((s) => s.id))
+        for (const def of this.builtinDefs) {
+          if (!existingBuiltinIds.has(def.id)) {
+            cloned.push({ id: def.id, kind: 'builtin', enabled: false, label: null, limit: null })
+          }
+        }
+        return cloned
+      }
+      return this.buildDefaultShelves()
+    },
+    loadDraftShelvesForScope() {
+      if (this.isPersonalScope) {
+        const userShelves = this.user?.homeShelvesByLibrary?.[this.libraryId]
+        const source = Array.isArray(userShelves) && userShelves.length ? userShelves : this.library?.settings?.homeShelves
+        this.draftShelves = this.cloneShelvesWithBuiltins(source)
+      } else {
+        this.draftShelves = this.cloneShelvesWithBuiltins(this.library?.settings?.homeShelves)
+      }
+    },
+    setEditScope(scope) {
+      if (this.editScope === scope) return
+      this.editScope = scope
+      this.loadDraftShelvesForScope()
+    },
     async init() {
       if (!this.libraryId) return
       this.viewMode = 'list'
@@ -645,20 +724,9 @@ export default {
       this.editForm = null
       this.loadingData = true
 
-      const existing = this.library?.settings?.homeShelves
-      if (Array.isArray(existing) && existing.length) {
-        const cloned = JSON.parse(JSON.stringify(existing))
-        // Ensure any newly introduced built-in shelves appear (disabled) so admin can enable them
-        const existingBuiltinIds = new Set(cloned.filter((s) => s.kind === 'builtin').map((s) => s.id))
-        for (const def of this.builtinDefs) {
-          if (!existingBuiltinIds.has(def.id)) {
-            cloned.push({ id: def.id, kind: 'builtin', enabled: false, label: null, limit: null })
-          }
-        }
-        this.draftShelves = cloned
-      } else {
-        this.draftShelves = this.buildDefaultShelves()
-      }
+      this.editScope = this.userIsAdminOrUp ? 'library' : 'personal'
+      this.allowUserHomeShelves = this.library?.settings?.allowUserHomeShelves !== false
+      this.loadDraftShelvesForScope()
 
       try {
         const reqs = [this.$axios.$get(`/api/libraries/${this.libraryId}/filterdata`).catch(() => null)]
@@ -907,14 +975,26 @@ export default {
       if (!this.libraryId) return
       this.saving = true
       try {
-        await this.$axios.$patch(`/api/libraries/${this.libraryId}`, {
-          settings: {
+        if (this.isPersonalScope) {
+          const res = await this.$axios.$patch(`/api/me/libraries/${this.libraryId}/home-shelves`, {
             homeShelves: null
+          })
+          if (res?.user) {
+            this.$store.commit('user/setUser', res.user)
           }
-        })
-        this.$eventBus.$emit('home-shelves-updated', this.libraryId)
-        this.$toast.success('Library home layout reset to default')
-        this.show = false
+          this.$eventBus.$emit('home-shelves-updated', this.libraryId)
+          this.$toast.success('Home layout reset to library default')
+          this.show = false
+        } else {
+          await this.$axios.$patch(`/api/libraries/${this.libraryId}`, {
+            settings: {
+              homeShelves: null
+            }
+          })
+          this.$eventBus.$emit('home-shelves-updated', this.libraryId)
+          this.$toast.success('Library home layout reset to default')
+          this.show = false
+        }
       } catch (error) {
         console.error('Failed to reset home layout', error)
         this.$toast.error(error?.response?.data || 'Failed to reset home layout')
@@ -926,14 +1006,27 @@ export default {
       if (!this.libraryId) return
       this.saving = true
       try {
-        await this.$axios.$patch(`/api/libraries/${this.libraryId}`, {
-          settings: {
+        if (this.isPersonalScope) {
+          const res = await this.$axios.$patch(`/api/me/libraries/${this.libraryId}/home-shelves`, {
             homeShelves: this.draftShelves
+          })
+          if (res?.user) {
+            this.$store.commit('user/setUser', res.user)
           }
-        })
-        this.$eventBus.$emit('home-shelves-updated', this.libraryId)
-        this.$toast.success('Library home layout saved')
-        this.show = false
+          this.$eventBus.$emit('home-shelves-updated', this.libraryId)
+          this.$toast.success('Personal home layout saved')
+          this.show = false
+        } else {
+          await this.$axios.$patch(`/api/libraries/${this.libraryId}`, {
+            settings: {
+              homeShelves: this.draftShelves,
+              allowUserHomeShelves: !!this.allowUserHomeShelves
+            }
+          })
+          this.$eventBus.$emit('home-shelves-updated', this.libraryId)
+          this.$toast.success('Library home layout saved')
+          this.show = false
+        }
       } catch (error) {
         console.error('Failed to save home layout', error)
         this.$toast.error(error?.response?.data || 'Failed to save home layout')

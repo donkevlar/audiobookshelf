@@ -6,7 +6,9 @@ export const DEFAULT_BRANDING = {
   subtitle: null,
   logoUrl: null,
   colorScheme: 'default',
-  customColors: null
+  customColors: null,
+  allowUserColorOverride: true,
+  allowUserHomeShelves: true
 }
 
 export const BRANDING_PRESETS = [
@@ -147,6 +149,144 @@ export const BRANDING_PRESETS = [
       scrollbarHover: '#5e66a6',
       pageBgImage: 'linear-gradient(to right bottom, #1d1f30, #24273b, #121320)'
     }
+  },
+  {
+    id: 'oled-obsidian',
+    name: 'OLED Obsidian',
+    description: 'Pure black OLED canvas with crisp electric cyan',
+    colors: {
+      bg: '#0c0c0e',
+      primary: '#000000',
+      secondary: '#141418',
+      fg: '#141418',
+      accent: '#22d3ee',
+      black50: '#b8bcc4',
+      black100: '#3c3c44',
+      black200: '#2e2e36',
+      black300: '#23232a',
+      black400: '#19191f',
+      black500: '#0a0a0d',
+      black600: '#050507',
+      black700: '#000000',
+      scrollbar: '#166a78',
+      scrollbarHover: '#1d899b',
+      pageBgImage: 'linear-gradient(to right bottom, #0a0a0d, #111116, #000000)'
+    }
+  },
+  {
+    id: 'crimson-velvet',
+    name: 'Crimson Velvet',
+    description: 'Deep burgundy velvet with warm rose coral',
+    colors: {
+      bg: '#28181c',
+      primary: '#180d10',
+      secondary: '#201216',
+      fg: '#201216',
+      accent: '#fb7185',
+      black50: '#d1b8be',
+      black100: '#5e3b44',
+      black200: '#4e3038',
+      black300: '#40262d',
+      black400: '#321d23',
+      black500: '#1c0f13',
+      black600: '#10080a',
+      black700: '#0a0506',
+      scrollbar: '#8c3444',
+      scrollbarHover: '#a63f52',
+      pageBgImage: 'linear-gradient(to right bottom, #221317, #2b181d, #13090c)'
+    }
+  },
+  {
+    id: 'amber-library',
+    name: 'Amber Library',
+    description: 'Warm mahogany study with golden candlelight',
+    colors: {
+      bg: '#261f16',
+      primary: '#17120c',
+      secondary: '#1f1810',
+      fg: '#1f1810',
+      accent: '#fbbf24',
+      black50: '#cfc4b4',
+      black100: '#5c4e3b',
+      black200: '#4d4130',
+      black300: '#3f3526',
+      black400: '#32291d',
+      black500: '#1b150e',
+      black600: '#0f0c07',
+      black700: '#0a0805',
+      scrollbar: '#8f6b19',
+      scrollbarHover: '#a87e1e',
+      pageBgImage: 'linear-gradient(to right bottom, #211a11, #2a2116, #120e09)'
+    }
+  },
+  {
+    id: 'ocean-abyss',
+    name: 'Ocean Abyss',
+    description: 'Deep marine teal with luminous turquoise',
+    colors: {
+      bg: '#13262e',
+      primary: '#0a181e',
+      secondary: '#0f2027',
+      fg: '#0f2027',
+      accent: '#2dd4bf',
+      black50: '#b2cbd4',
+      black100: '#315766',
+      black200: '#274957',
+      black300: '#1f3c48',
+      black400: '#18303a',
+      black500: '#0c1c23',
+      black600: '#071014',
+      black700: '#050b0e',
+      scrollbar: '#1f736b',
+      scrollbarHover: '#278c82',
+      pageBgImage: 'linear-gradient(to right bottom, #0f2129, #152b34, #081318)'
+    }
+  },
+  {
+    id: 'royal-plum',
+    name: 'Royal Plum',
+    description: 'Rich aubergine velvet with soft lavender lilac',
+    colors: {
+      bg: '#251b2e',
+      primary: '#17101f',
+      secondary: '#1e1526',
+      fg: '#1e1526',
+      accent: '#c084fc',
+      black50: '#c8bdd4',
+      black100: '#533f66',
+      black200: '#453457',
+      black300: '#382a47',
+      black400: '#2d2139',
+      black500: '#1a1222',
+      black600: '#0f0a14',
+      black700: '#0a060e',
+      scrollbar: '#6b4591',
+      scrollbarHover: '#8054ad',
+      pageBgImage: 'linear-gradient(to right bottom, #201629, #281d33, #120c18)'
+    }
+  },
+  {
+    id: 'solarized-dark',
+    name: 'Solarized Dark',
+    description: 'Classic Solarized precision slate with cyan accent',
+    colors: {
+      bg: '#073642',
+      primary: '#002b36',
+      secondary: '#04313d',
+      fg: '#04313d',
+      accent: '#2aa198',
+      black50: '#93a1a1',
+      black100: '#38606b',
+      black200: '#29525e',
+      black300: '#1c4552',
+      black400: '#103c48',
+      black500: '#00242e',
+      black600: '#001b22',
+      black700: '#00141a',
+      scrollbar: '#1c6b66',
+      scrollbarHover: '#23857e',
+      pageBgImage: 'linear-gradient(to right bottom, #04313d, #073642, #001f27)'
+    }
   }
 ]
 
@@ -258,8 +398,27 @@ export function extractBrandingFromServerSettings(settings) {
     subtitle: settings.brandingSubtitle || null,
     logoUrl: settings.brandingLogoUrl || null,
     colorScheme: settings.brandingColorScheme || 'default',
-    customColors: settings.brandingCustomColors || null
+    customColors: settings.brandingCustomColors || null,
+    allowUserColorOverride: settings.brandingAllowUserColorOverride !== false,
+    allowUserHomeShelves: settings.allowUserHomeShelves !== false
   }
+}
+
+export function resolveEffectiveBranding(serverBranding, user) {
+  const base = {
+    ...DEFAULT_BRANDING,
+    ...(serverBranding || {})
+  }
+  const isAdmin = user?.type === 'root' || user?.type === 'admin'
+  const canOverride = base.allowUserColorOverride !== false || isAdmin
+  if (canOverride && user?.brandingColorScheme) {
+    return {
+      ...base,
+      colorScheme: user.brandingColorScheme,
+      customColors: user.brandingColorScheme === 'custom' ? user.brandingCustomColors || null : null
+    }
+  }
+  return base
 }
 
 export function loadCachedBranding() {

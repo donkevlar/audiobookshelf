@@ -101,9 +101,40 @@ describe('Branding & Home Shelves Validation', () => {
         subtitle: null,
         logoUrl: null,
         colorScheme: 'warm-espresso',
-        customColors: null
+        customColors: null,
+        allowUserColorOverride: true,
+        allowUserHomeShelves: true
       })
       expect(settings.toJSONForBrowser().brandingTitle).to.equal('Shelf')
+    })
+
+    it('accepts all 12 color scheme presets and admin user-customization toggles', () => {
+      const presets = [
+        'default',
+        'midnight-slate',
+        'warm-espresso',
+        'forest-sage',
+        'nordic-graphite',
+        'deep-indigo',
+        'oled-obsidian',
+        'crimson-velvet',
+        'amber-library',
+        'ocean-abyss',
+        'royal-plum',
+        'solarized-dark'
+      ]
+      for (const scheme of presets) {
+        expect(ServerSettings.validateBrandingUpdate({ brandingColorScheme: scheme })).to.be.null
+      }
+
+      global.MetadataPath = global.MetadataPath || '/tmp'
+      const settings = new ServerSettings()
+      settings.update({
+        brandingAllowUserColorOverride: false,
+        allowUserHomeShelves: false
+      })
+      expect(settings.branding.allowUserColorOverride).to.be.false
+      expect(settings.branding.allowUserHomeShelves).to.be.false
     })
   })
 

@@ -338,9 +338,13 @@ class LibraryItem extends Model {
   static async getPersonalizedShelves(library, user, include, limit) {
     const fullStart = Date.now() // Used for testing load times
 
-    // Custom Home Shelves layout configured on library.settings.homeShelves
-    if (Array.isArray(library.settings?.homeShelves)) {
-      return this.getCustomizedPersonalizedShelves(library, user, include, limit, fullStart)
+    // Resolve effective Home Shelves: user override (when allowed) -> library admin default -> upstream default
+    const allowUserHome = global.ServerSettings?.allowUserHomeShelves !== false && library.settings?.allowUserHomeShelves !== false
+    const userHomeShelves = allowUserHome && Array.isArray(user?.extraData?.homeShelvesByLibrary?.[library.id]) ? user.extraData.homeShelvesByLibrary[library.id] : null
+    const effectiveHomeShelves = userHomeShelves || (Array.isArray(library.settings?.homeShelves) ? library.settings.homeShelves : null)
+
+    if (effectiveHomeShelves) {
+      return this.getCustomizedPersonalizedShelves(library, user, include, limit, fullStart, effectiveHomeShelves)
     }
 
     const shelves = []
@@ -574,8 +578,9 @@ class LibraryItem extends Model {
    * @param {number} fullStart
    * @returns {Promise<object[]>}
    */
-  static async getCustomizedPersonalizedShelves(library, user, include, limit, fullStart) {
-    const configured = (library.settings?.homeShelves || []).filter((entry) => entry && entry.enabled !== false)
+  static async getCustomizedPersonalizedShelves(library, user, include, limit, fullStart, homeShelvesOverride = null) {
+    const rawShelves = Array.isArray(homeShelvesOverride) ? homeShelvesOverride : library.settings?.homeShelves || []
+    const configured = rawShelves.filter((entry) => entry && entry.enabled !== false)
     if (!configured.length) {
       Logger.debug(`Loaded 0 customized personalized shelves (all disabled) in ${((Date.now() - fullStart) / 1000).toFixed(2)}s`)
       return []

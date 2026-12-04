@@ -1,7 +1,18 @@
 import { checkForUpdate, currentVersion } from '@/plugins/version'
-import { DEFAULT_BRANDING, applyBranding, extractBrandingFromServerSettings } from '@/plugins/branding'
+import { DEFAULT_BRANDING, applyBranding, extractBrandingFromServerSettings, resolveEffectiveBranding } from '@/plugins/branding'
 import Vue from 'vue'
 const { Constants } = require('../plugins/constants')
+
+const brandingSyncPlugin = (store) => {
+  store.subscribe((mutation, state) => {
+    if (mutation.type === 'user/setUser') {
+      const effective = resolveEffectiveBranding(state.branding, state.user?.user)
+      applyBranding(effective, state.routerBasePath)
+    }
+  })
+}
+
+export const plugins = [brandingSyncPlugin]
 
 export const state = () => ({
   Source: null,
@@ -41,6 +52,9 @@ export const getters = {
   },
   getBranding: (state) => {
     return state.branding || { ...DEFAULT_BRANDING }
+  },
+  getEffectiveBranding: (state) => {
+    return resolveEffectiveBranding(state.branding, state.user?.user)
   },
   getLibraryItemIdStreaming: (state) => {
     return state.streamLibraryItem?.id || null
@@ -164,13 +178,15 @@ export const mutations = {
       ...DEFAULT_BRANDING,
       ...branding
     }
-    applyBranding(state.branding, state.routerBasePath)
+    const effective = resolveEffectiveBranding(state.branding, state.user?.user)
+    applyBranding(effective, state.routerBasePath)
   },
   setServerSettings(state, settings) {
     if (!settings) return
     state.serverSettings = settings
     state.branding = extractBrandingFromServerSettings(settings)
-    applyBranding(state.branding, state.routerBasePath)
+    const effective = resolveEffectiveBranding(state.branding, state.user?.user)
+    applyBranding(effective, state.routerBasePath)
   },
   setPlaybackSessionId(state, playbackSessionId) {
     state.playbackSessionId = playbackSessionId

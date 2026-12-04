@@ -158,6 +158,32 @@
           </div>
         </div>
 
+        <!-- Admin Defaults & User Permissions Section -->
+        <div class="bg-primary/25 border border-white/10 rounded-xl p-4 sm:p-5">
+          <div class="mb-4">
+            <h2 class="text-lg font-semibold text-white">Admin Defaults &amp; User Permissions</h2>
+            <p class="text-xs text-gray-400">Control whether non-admin users can personalize their own color theme and Home screen rows. Admins can always customize their own experience.</p>
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-4 p-3 rounded-lg bg-bg/60 border border-white/10">
+              <div class="min-w-0">
+                <p id="label-allow-user-color-override" class="text-sm font-medium text-white">Allow users to choose their own color theme</p>
+                <p class="text-xs text-gray-400 mt-0.5">When enabled, users can pick any preset or custom palette from their Account page. Otherwise everyone uses the server default theme above.</p>
+              </div>
+              <ui-toggle-switch v-model="form.brandingAllowUserColorOverride" labeled-by="label-allow-user-color-override" class="shrink-0" />
+            </div>
+
+            <div class="flex items-center justify-between gap-4 p-3 rounded-lg bg-bg/60 border border-white/10">
+              <div class="min-w-0">
+                <p id="label-allow-user-home-shelves" class="text-sm font-medium text-white">Allow users to customize their own Home screen rows</p>
+                <p class="text-xs text-gray-400 mt-0.5">When enabled, users can reorder, hide, or add personal Home shelves per library (unless disabled on a specific library).</p>
+              </div>
+              <ui-toggle-switch v-model="form.allowUserHomeShelves" labeled-by="label-allow-user-home-shelves" class="shrink-0" />
+            </div>
+          </div>
+        </div>
+
         <!-- Live Mini-Preview -->
         <div class="bg-primary/25 border border-white/10 rounded-xl p-4 sm:p-5">
           <h2 class="text-sm font-semibold text-gray-200 uppercase tracking-wide mb-3">Live Preview</h2>
@@ -239,7 +265,9 @@ export default {
         brandingTitle: DEFAULT_BRANDING.title,
         brandingSubtitle: '',
         brandingLogoUrl: '',
-        brandingColorScheme: 'default'
+        brandingColorScheme: 'default',
+        brandingAllowUserColorOverride: true,
+        allowUserHomeShelves: true
       },
       customColors: {
         bg: '#373838',
@@ -322,7 +350,9 @@ export default {
         (saved.subtitle || null) !== (draft.subtitle || null) ||
         (saved.logoUrl || null) !== (draft.logoUrl || null) ||
         (saved.colorScheme || 'default') !== draft.colorScheme ||
-        JSON.stringify(saved.customColors || null) !== JSON.stringify(draft.customColors || null)
+        JSON.stringify(saved.customColors || null) !== JSON.stringify(draft.customColors || null) ||
+        (saved.allowUserColorOverride !== false) !== !!this.form.brandingAllowUserColorOverride ||
+        (saved.allowUserHomeShelves !== false) !== !!this.form.allowUserHomeShelves
       )
     }
   },
@@ -336,6 +366,8 @@ export default {
       this.form.brandingSubtitle = b.subtitle || ''
       this.form.brandingLogoUrl = b.logoUrl || ''
       this.form.brandingColorScheme = b.colorScheme || 'default'
+      this.form.brandingAllowUserColorOverride = b.allowUserColorOverride !== false
+      this.form.allowUserHomeShelves = b.allowUserHomeShelves !== false
 
       const fallbackPreset = getPresetById(b.colorScheme === 'custom' ? 'default' : b.colorScheme).colors
       this.customColors = {
@@ -436,13 +468,15 @@ export default {
     },
     revertChanges() {
       this.loadFromStore()
-      applyBranding(this.savedBranding, this.routerBasePath, { persist: false })
+      applyBranding(this.$store.getters.getEffectiveBranding, this.routerBasePath, { persist: false })
     },
     resetToDefault() {
       this.form.brandingTitle = DEFAULT_BRANDING.title
       this.form.brandingSubtitle = ''
       this.form.brandingLogoUrl = ''
       this.form.brandingColorScheme = 'default'
+      this.form.brandingAllowUserColorOverride = true
+      this.form.allowUserHomeShelves = true
       const def = BRANDING_PRESETS[0].colors
       this.customColors = {
         bg: def.bg,
@@ -469,7 +503,9 @@ export default {
                 secondary: this.customColors.secondary.trim().toLowerCase(),
                 accent: this.customColors.accent.trim().toLowerCase()
               }
-            : null
+            : null,
+        brandingAllowUserColorOverride: !!this.form.brandingAllowUserColorOverride,
+        allowUserHomeShelves: !!this.form.allowUserHomeShelves
       }
 
       const result = await this.$store.dispatch('updateServerSettings', payload)
@@ -486,8 +522,8 @@ export default {
     this.loadFromStore()
   },
   beforeDestroy() {
-    // Restore saved branding if user navigated away with unsaved preview changes
-    applyBranding(this.savedBranding, this.routerBasePath, { persist: false })
+    // Restore effective branding if user navigated away with unsaved preview changes
+    applyBranding(this.$store.getters.getEffectiveBranding, this.routerBasePath, { persist: false })
   }
 }
 </script>

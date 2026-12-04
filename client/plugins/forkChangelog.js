@@ -6,6 +6,23 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.7',
+    version: '2.38.0+epub3.7',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-04T00:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **12 Branding Presets:** Added \`OLED Obsidian\`, \`Crimson Velvet\`, \`Amber Library\`, \`Ocean Abyss\`, \`Royal Plum\`, and \`Solarized Dark\`.
+- **Per-User Color Themes & Home Screen Rows:** Users can personalize their own color theme in Account and customize their own Home screen rows per library, while admins control global/library defaults and whether user overrides are allowed.
+
+### Fixed
+- **Lite EPUB3 Cache (\`?lite=1\`):** Strip embedded \`.mp4\` and \`.webm\` audio (fixes Storyteller EPUB3s).`
+  },
+  {
     name: 'v2.38.0+epub3.6',
     version: '2.38.0+epub3.6',
     isFork: true,
