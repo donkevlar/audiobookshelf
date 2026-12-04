@@ -1,5 +1,5 @@
 <template>
-  <div id="epub-reader" class="h-full w-full flex flex-col">
+  <div id="epub-reader" class="h-full w-full flex flex-col relative">
     <div class="flex-1 min-h-0 flex items-center justify-center pt-14 pb-2">
       <button type="button" aria-label="Previous page" class="w-24 max-w-24 h-full hidden sm:flex items-center overflow-x-hidden justify-center opacity-50 hover:opacity-100">
         <span v-if="hasPrev" class="material-symbols text-6xl" @mousedown.prevent @click="prev">chevron_left</span>
@@ -12,17 +12,99 @@
       </button>
     </div>
 
+    <!-- Floating Text Selection Highlight Toolbar -->
+    <div
+      v-if="pendingSelection"
+      class="fixed left-1/2 -translate-x-1/2 z-40 px-3 py-2 rounded-full bg-black/90 text-white border border-white/20 shadow-xl flex items-center gap-2 text-xs"
+      :style="{ bottom: hasReadAlongBar ? `${(readAlongBarHeight || 64) + 16}px` : '24px' }"
+    >
+      <span class="text-gray-300 hidden sm:inline">Highlight:</span>
+      <button
+        v-for="swatch in userHighlightSwatches"
+        :key="swatch.id"
+        type="button"
+        :aria-label="`Highlight text ${swatch.label}`"
+        :title="`Highlight ${swatch.label}`"
+        class="w-6 h-6 rounded-full border-2 border-white/50 hover:scale-110 transition-transform cursor-pointer"
+        :style="{ backgroundColor: swatch.hex }"
+        @click="applyUserHighlight(swatch.id)"
+      ></button>
+      <button
+        type="button"
+        aria-label="Copy selected text"
+        title="Copy text"
+        class="px-2 py-1 rounded bg-white/10 hover:bg-white/20 cursor-pointer flex items-center gap-1"
+        @click="copyPendingSelection"
+      >
+        <span class="material-symbols text-sm">content_copy</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Dismiss selection toolbar"
+        class="p-1 rounded hover:bg-white/10 text-gray-300 cursor-pointer"
+        @click="dismissPendingSelection"
+      >
+        <span class="material-symbols text-base">close</span>
+      </button>
+    </div>
+
+    <!-- Audio Chapter Picker Popover -->
+    <div
+      v-if="showChapterPicker && audioChapters.length"
+      class="fixed left-1/2 -translate-x-1/2 z-40 w-80 sm:w-96 max-h-72 overflow-y-auto rounded-lg bg-bg text-white border border-white/20 shadow-2xl p-2"
+      :style="{ bottom: `${(readAlongBarHeight || 64) + 12}px` }"
+    >
+      <div class="flex items-center justify-between px-2 py-1.5 border-b border-white/10 mb-1">
+        <span class="text-xs font-semibold uppercase tracking-wide text-gray-300">{{ $strings.LabelEpub3Chapters }} ({{ audioChapters.length }})</span>
+        <button type="button" aria-label="Close chapter list" class="p-0.5 hover:text-white text-gray-400 cursor-pointer" @click="showChapterPicker = false">
+          <span class="material-symbols text-lg">close</span>
+        </button>
+      </div>
+      <div class="space-y-0.5">
+        <button
+          v-for="(ch, idx) in audioChapters"
+          :key="`aud-ch-${idx}`"
+          type="button"
+          class="w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          :class="currentAudioChapterIndex === idx ? 'bg-purple-600/40 text-white font-semibold' : 'hover:bg-white/10 text-gray-200'"
+          @click="jumpToAudioChapter(ch)"
+        >
+          <span class="truncate">{{ ch.title }}</span>
+          <span class="font-mono text-[11px] text-gray-400 shrink-0">{{ formatTime(ch.start) }}</span>
+        </button>
+      </div>
+    </div>
+
     <!-- EPUB3 Read-Along Sync Control Bar -->
     <div
       v-if="hasReadAlongBar"
       ref="readAlongBar"
-      class="w-full px-3 sm:px-6 py-2 border-t border-white/15 bg-black/80 text-white backdrop-blur-xs flex flex-wrap items-center justify-between gap-2 z-20"
+      class="w-full px-3 sm:px-6 py-2 border-t border-white/15 bg-black/85 text-white backdrop-blur-xs flex flex-wrap items-center justify-between gap-2 z-20"
     >
-      <!-- Left: Playback transport controls -->
-      <div class="flex items-center gap-1.5 sm:gap-2">
+      <!-- Left: Playback & Chapter/Sentence transport controls -->
+      <div class="flex items-center gap-1 sm:gap-1.5">
+        <button
+          v-if="audioChapters.length > 1"
+          type="button"
+          :aria-label="$strings.LabelEpub3PrevChapter"
+          :title="$strings.LabelEpub3PrevChapter"
+          class="p-1.5 rounded hover:bg-white/10 cursor-pointer flex items-center"
+          @click="onTransportClick($event, jumpPrevChapter)"
+        >
+          <span class="material-symbols text-xl">first_page</span>
+        </button>
+
+        <button type="button" aria-label="Previous sentence" title="Previous sentence" class="p-1.5 rounded hover:bg-white/10 cursor-pointer" @click="onTransportClick($event, jumpPrevCue)">
+          <span class="material-symbols text-xl">skip_previous</span>
+        </button>
+
+        <button type="button" aria-label="Jump backward 10 seconds" title="Back 10s" class="p-1.5 rounded hover:bg-white/10 cursor-pointer" @click="onTransportClick($event, () => seekRelative(-10))">
+          <span class="material-symbols text-xl">replay_10</span>
+        </button>
+
         <button
           type="button"
-          class="w-9 h-9 rounded-full bg-purple-600 hover:bg-purple-500 flex items-center justify-center cursor-pointer"
+          class="w-9 h-9 rounded-full bg-purple-600 hover:bg-purple-500 flex items-center justify-center cursor-pointer mx-0.5"
           :aria-label="isReadAlongPlaying ? 'Pause Read-Along' : 'Play Read-Along'"
           @click="onTransportClick($event, toggleReadAlongPlay)"
         >
@@ -30,43 +112,83 @@
           <span v-else class="material-symbols fill text-2xl">{{ isReadAlongPlaying ? 'pause' : 'play_arrow' }}</span>
         </button>
 
-        <button type="button" aria-label="Previous sentence" title="Previous sentence" class="p-1.5 rounded hover:bg-white/10 cursor-pointer" @click="onTransportClick($event, jumpPrevCue)">
-          <span class="material-symbols text-xl">skip_previous</span>
-        </button>
-        <button type="button" aria-label="Jump backward 10 seconds" title="Back 10s" class="p-1.5 rounded hover:bg-white/10 cursor-pointer" @click="onTransportClick($event, () => seekRelative(-10))">
-          <span class="material-symbols text-xl">replay_10</span>
-        </button>
         <button type="button" aria-label="Jump forward 10 seconds" title="Forward 10s" class="p-1.5 rounded hover:bg-white/10 cursor-pointer" @click="onTransportClick($event, () => seekRelative(10))">
           <span class="material-symbols text-xl">forward_10</span>
         </button>
+
         <button type="button" aria-label="Next sentence" title="Next sentence" class="p-1.5 rounded hover:bg-white/10 cursor-pointer" @click="onTransportClick($event, jumpNextCue)">
           <span class="material-symbols text-xl">skip_next</span>
         </button>
+
+        <button
+          v-if="audioChapters.length > 1"
+          type="button"
+          :aria-label="$strings.LabelEpub3NextChapter"
+          :title="$strings.LabelEpub3NextChapter"
+          class="p-1.5 rounded hover:bg-white/10 cursor-pointer flex items-center"
+          @click="onTransportClick($event, jumpNextChapter)"
+        >
+          <span class="material-symbols text-xl">last_page</span>
+        </button>
       </div>
 
-      <!-- Center: Embedded timeline OR Audiobook sync status + offset nudge -->
-      <div v-if="activeAudioSource === 'embedded'" class="flex-1 min-w-[180px] max-w-xl flex items-center gap-2">
-        <span class="text-xs font-mono text-gray-300 w-14 text-right">{{ formatTime(displayedEmbeddedTime) }}</span>
-        <input
-          type="range"
-          min="0"
-          :max="embeddedTotalDuration || 1"
-          step="0.1"
-          :value="displayedEmbeddedTime"
-          class="flex-1 accent-purple-500 cursor-pointer"
-          aria-label="Read-along timeline"
-          @mousedown="isScrubbing = true"
-          @touchstart="isScrubbing = true"
-          @input="onScrubPreview($event.target.value)"
-          @change="onScrubCommit($event.target.value)"
-          @mouseup="isScrubbing = false"
-          @touchend="isScrubbing = false"
-        />
-        <span class="text-xs font-mono text-gray-300 w-14">{{ formatTime(embeddedTotalDuration) }}</span>
+      <!-- Center: Embedded timeline with chapter ticks OR Audiobook sync status + offset nudge -->
+      <div v-if="activeAudioSource === 'embedded'" class="flex-1 min-w-[180px] max-w-xl flex flex-col gap-0.5">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono text-gray-300 w-12 text-right">{{ formatTime(displayedEmbeddedTime) }}</span>
+          <div class="relative flex-1 flex items-center">
+            <input
+              type="range"
+              min="0"
+              :max="embeddedTotalDuration || 1"
+              step="0.1"
+              :value="displayedEmbeddedTime"
+              class="w-full accent-purple-500 cursor-pointer relative z-10"
+              aria-label="Read-along timeline"
+              @mousedown="isScrubbing = true"
+              @touchstart="isScrubbing = true"
+              @input="onScrubPreview($event.target.value)"
+              @change="onScrubCommit($event.target.value)"
+              @mouseup="isScrubbing = false"
+              @touchend="isScrubbing = false"
+            />
+            <!-- Subtle chapter tick marks -->
+            <div v-if="audioChapters.length > 1 && embeddedTotalDuration > 0" class="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 z-0">
+              <span
+                v-for="(ch, idx) in audioChapters"
+                :key="`tick-${idx}`"
+                class="absolute top-0 w-0.5 h-2 bg-white/40"
+                :style="{ left: `${Math.min(100, Math.max(0, (ch.start / embeddedTotalDuration) * 100))}%` }"
+              ></span>
+            </div>
+          </div>
+          <span class="text-xs font-mono text-gray-300 w-12">{{ formatTime(embeddedTotalDuration) }}</span>
+        </div>
+        <div v-if="audioChapters.length" class="flex justify-center">
+          <button
+            type="button"
+            class="text-[11px] text-purple-200 hover:text-white flex items-center gap-1 max-w-full truncate cursor-pointer"
+            @click="onTransportClick($event, () => { showChapterPicker = !showChapterPicker })"
+          >
+            <span class="material-symbols text-xs">list</span>
+            <span class="truncate">{{ currentAudioChapterTitle }}</span>
+            <span class="material-symbols text-xs">{{ showChapterPicker ? 'expand_more' : 'expand_less' }}</span>
+          </button>
+        </div>
       </div>
 
       <div v-else class="flex-1 min-w-[180px] flex flex-wrap items-center justify-center gap-2 text-xs">
-        <span class="px-2 py-0.5 rounded bg-purple-600/30 border border-purple-400/40 text-purple-200 flex items-center gap-1">
+        <button
+          v-if="audioChapters.length"
+          type="button"
+          class="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/40 text-purple-100 flex items-center gap-1 max-w-[220px] cursor-pointer"
+          @click="onTransportClick($event, () => { showChapterPicker = !showChapterPicker })"
+        >
+          <span class="material-symbols text-sm">list</span>
+          <span class="truncate">{{ currentAudioChapterTitle }}</span>
+          <span class="material-symbols text-xs">{{ showChapterPicker ? 'expand_more' : 'expand_less' }}</span>
+        </button>
+        <span v-else class="px-2 py-0.5 rounded bg-purple-600/30 border border-purple-400/40 text-purple-200 flex items-center gap-1">
           <span class="material-symbols text-sm">headphones</span>
           Synced with Audiobook
         </span>
@@ -87,8 +209,8 @@
         </div>
       </div>
 
-      <!-- Right: Speed, Auto-follow, Audio Source switcher -->
-      <div class="flex items-center gap-2 text-xs">
+      <!-- Right: Speed, Highlight Spoken Toggle, Auto-follow, Audio Source switcher -->
+      <div class="flex items-center gap-1.5 sm:gap-2 text-xs">
         <button
           v-if="activeAudioSource === 'embedded'"
           type="button"
@@ -102,6 +224,19 @@
 
         <button
           type="button"
+          :aria-label="$strings.LabelEpub3HighlightSpoken"
+          :aria-pressed="String(highlightSpokenEnabled)"
+          class="px-2 py-1 rounded border flex items-center gap-1 cursor-pointer"
+          :class="highlightSpokenEnabled ? 'bg-yellow-500/30 border-yellow-400/60 text-yellow-100' : 'bg-white/5 border-white/15 text-gray-400'"
+          :title="$strings.LabelEpub3HighlightSpoken"
+          @click="onTransportClick($event, toggleHighlightSpoken)"
+        >
+          <span class="material-symbols text-sm">border_color</span>
+          <span class="hidden lg:inline">Highlight</span>
+        </button>
+
+        <button
+          type="button"
           :aria-label="$strings.LabelEpub3AutoFollow"
           :aria-pressed="String(autoFollow)"
           class="px-2 py-1 rounded border flex items-center gap-1 cursor-pointer"
@@ -110,7 +245,7 @@
           @click="onTransportClick($event, () => { autoFollow = !autoFollow })"
         >
           <span class="material-symbols text-sm">{{ autoFollow ? 'sync' : 'sync_disabled' }}</span>
-          <span class="hidden md:inline">{{ $strings.LabelEpub3AutoFollow }}</span>
+          <span class="hidden lg:inline">{{ $strings.LabelEpub3AutoFollow }}</span>
         </button>
 
         <button
@@ -146,6 +281,13 @@ import Epub3OverlaySync, { normalizeHref } from '@/players/Epub3OverlaySync'
 
 const EMBEDDED_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
+const USER_HIGHLIGHT_SWATCHES = [
+  { id: 'yellow', label: 'Yellow', hex: '#facc15', fill: 'rgba(250, 204, 21, 0.38)' },
+  { id: 'purple', label: 'Purple', hex: '#a855f7', fill: 'rgba(168, 85, 247, 0.35)' },
+  { id: 'blue', label: 'Blue', hex: '#38bdf8', fill: 'rgba(56, 189, 248, 0.35)' },
+  { id: 'green', label: 'Green', hex: '#4ade80', fill: 'rgba(74, 222, 128, 0.35)' }
+]
+
 /**
  * @typedef {object} EpubReader
  * @property {ePub.Book} book
@@ -180,8 +322,15 @@ export default {
         fontScale: 100,
         lineSpacing: 115,
         spread: 'auto',
-        textStroke: 0
+        textStroke: 0,
+        readAlongHighlight: true,
+        readAlongHighlightColor: 'purple'
       },
+
+      // User passage highlights
+      userHighlightSwatches: USER_HIGHLIGHT_SWATCHES,
+      userHighlights: [],
+      pendingSelection: null, // { cfiRange, text, contents }
 
       // EPUB3 Media Overlays state
       epub3Manifest: null,
@@ -191,6 +340,7 @@ export default {
       activeCue: null,
       highlightedEl: null,
       autoFollow: true,
+      showChapterPicker: false,
       isNavigatingToCue: false,
       pendingNavCue: null,
       suppressRelocated: false,
@@ -265,6 +415,12 @@ export default {
     localStorageLocationsKey() {
       return `ebookLocations-${this.libraryItemId}`
     },
+    localStorageHighlightsKey() {
+      return `epubHighlights-${this.libraryItemId}`
+    },
+    highlightSpokenEnabled() {
+      return this.ereaderSettings.readAlongHighlight !== false
+    },
     hasReadAlongBar() {
       return !!(this.overlaySync && this.overlaySync.hasCues && this.activeAudioSource)
     },
@@ -288,6 +444,37 @@ export default {
     embeddedTotalDuration() {
       return this.overlaySync?.totalDuration || 0
     },
+    audioChapters() {
+      if (!this.overlaySync) return []
+      // In audiobook mode, prefer audiobook chapters if available, else SMIL chapters enriched with EPUB ToC titles
+      if (this.activeAudioSource === 'audiobook' && Array.isArray(this.epub3Manifest?.audiobookChapters) && this.epub3Manifest.audiobookChapters.length) {
+        return this.epub3Manifest.audiobookChapters.map((ch, idx) => ({
+          index: idx,
+          title: ch.title || `Chapter ${idx + 1}`,
+          start: Number(ch.start) || 0,
+          end: Number(ch.end) || 0,
+          isAudiobookChapter: true
+        }))
+      }
+      return this.overlaySync.getChaptersWithTitles(this.chapters)
+    },
+    currentPlaybackTime() {
+      return this.activeAudioSource === 'audiobook' ? this.lastAudiobookTime : this.embeddedCurrentTime
+    },
+    currentAudioChapterInfo() {
+      if (!this.overlaySync || !this.audioChapters.length) return null
+      const applyOffset = this.activeAudioSource === 'audiobook' && !this.audioChapters[0]?.isAudiobookChapter
+      return this.overlaySync.findChapterAtTime(this.currentPlaybackTime, this.audioChapters, applyOffset)
+    },
+    currentAudioChapterIndex() {
+      return this.currentAudioChapterInfo?.index ?? -1
+    },
+    currentAudioChapterTitle() {
+      if (this.currentAudioChapterInfo?.chapter?.title) {
+        return this.currentAudioChapterInfo.chapter.title
+      }
+      return this.audioChapters[0]?.title || this.$strings.LabelEpub3Chapters
+    },
     formattedOffset() {
       const n = Number(this.localAudioOffset) || 0
       return `${n >= 0 ? '+' : ''}${n.toFixed(1)}s`
@@ -301,8 +488,7 @@ export default {
       if (h >= 400 && this.playerOpen) {
         h -= 164
       }
-      // Subtract header clearance (56px) + measured Read-Along bar height
-      h -= 64 + (this.hasReadAlongBar ? this.readAlongBarHeight || 56 : 0)
+      h -= 64 + (this.hasReadAlongBar ? this.readAlongBarHeight || 64 : 0)
       return Math.max(200, h)
     },
     ebookUrl() {
@@ -317,6 +503,31 @@ export default {
     manifestSourceQuery() {
       return this.useEpub3Endpoint ? 'linked' : 'ebook'
     },
+    spokenHighlightStyle() {
+      if (!this.highlightSpokenEnabled) return null
+      const theme = this.ereaderSettings.theme
+      const isDark = theme === 'dark'
+      const color = this.ereaderSettings.readAlongHighlightColor || 'purple'
+
+      if (color === 'underline') {
+        const lineColor = isDark ? '#c084fc' : '#7e22ce'
+        return {
+          'text-decoration': `underline solid ${lineColor} 2px!important`,
+          'text-underline-offset': '3px!important'
+        }
+      }
+
+      const palette = {
+        purple: isDark ? 'rgba(168, 85, 247, 0.36)' : 'rgba(168, 85, 247, 0.28)',
+        yellow: isDark ? 'rgba(250, 204, 21, 0.32)' : 'rgba(250, 204, 21, 0.48)',
+        blue: isDark ? 'rgba(56, 189, 248, 0.32)' : 'rgba(56, 189, 248, 0.32)',
+        green: isDark ? 'rgba(74, 222, 128, 0.30)' : 'rgba(74, 222, 128, 0.36)'
+      }
+      return {
+        'background-color': `${palette[color] || palette.purple}!important`,
+        'border-radius': '3px'
+      }
+    },
     themeRules() {
       const theme = this.ereaderSettings.theme
       const isDark = theme === 'dark'
@@ -324,7 +535,6 @@ export default {
 
       const fontColor = isDark ? '#fff' : isSepia ? '#5b4636' : '#000'
       const backgroundColor = isDark ? 'rgb(35 35 35)' : isSepia ? 'rgb(244, 236, 216)' : 'rgb(255, 255, 255)'
-      const highlightBg = isDark ? 'rgba(168, 85, 247, 0.35)' : isSepia ? 'rgba(217, 119, 6, 0.28)' : 'rgba(250, 204, 21, 0.48)'
 
       const lineSpacing = this.ereaderSettings.lineSpacing / 100
       const fontScale = this.ereaderSettings.fontScale / 100
@@ -339,18 +549,14 @@ export default {
         },
         a: {
           color: `${fontColor}!important`
-        },
-        '.abs-epub3-active, .abs-epub3-active *': {
-          'background-color': `${highlightBg}!important`,
-          'border-radius': '3px'
         }
       }
 
-      const customClass = this.overlaySync?.activeClass
-      if (customClass && customClass !== 'abs-epub3-active') {
-        rules[`.${customClass}, .${customClass} *`] = {
-          'background-color': `${highlightBg}!important`,
-          'border-radius': '3px'
+      if (this.spokenHighlightStyle) {
+        rules['.abs-epub3-active, .abs-epub3-active *'] = this.spokenHighlightStyle
+        const customClass = this.overlaySync?.activeClass
+        if (customClass && customClass !== 'abs-epub3-active') {
+          rules[`.${customClass}, .${customClass} *`] = this.spokenHighlightStyle
         }
       }
 
@@ -373,15 +579,38 @@ export default {
       return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`
     },
     updateSettings(settings) {
-      this.ereaderSettings = settings
+      this.ereaderSettings = {
+        ...this.ereaderSettings,
+        ...settings
+      }
       if (!this.rendition) return
 
       this.applyTheme()
+      if (!this.highlightSpokenEnabled) {
+        this.clearCurrentHighlight()
+      } else if (this.activeCue) {
+        this.highlightCue(this.activeCue, { scrollIfNeeded: false })
+      }
 
       const fontScale = settings.fontScale || 100
       this.rendition.themes.fontSize(`${fontScale}%`)
       this.rendition.themes.font(settings.font)
       this.rendition.spread(settings.spread || 'auto')
+    },
+    toggleHighlightSpoken() {
+      const next = !this.highlightSpokenEnabled
+      this.$set(this.ereaderSettings, 'readAlongHighlight', next)
+      try {
+        const stored = JSON.parse(localStorage.getItem('ereaderSettings') || '{}')
+        stored.readAlongHighlight = next
+        localStorage.setItem('ereaderSettings', JSON.stringify(stored))
+      } catch {}
+      this.applyTheme()
+      if (!next) {
+        this.clearCurrentHighlight()
+      } else if (this.activeCue) {
+        this.highlightCue(this.activeCue, { scrollIfNeeded: false })
+      }
     },
     prev() {
       if (!this.rendition?.manager) return
@@ -393,8 +622,211 @@ export default {
     },
     goToChapter(href) {
       if (!this.rendition?.manager) return
-      return this.rendition?.display(href)
+      this.showChapterPicker = false
+      const res = this.rendition?.display(href)
+      // Also sync Read-Along audio when user picks a chapter from the ToC drawer
+      if (this.overlaySync && this.activeAudioSource && href && !String(href).startsWith('epubcfi')) {
+        const sectionCue = this.overlaySync.findFirstCueForSection(href)
+        if (sectionCue) {
+          const isAudiobook = this.activeAudioSource === 'audiobook'
+          const targetTime = this.overlaySync.getAudioTimeForCue(sectionCue, isAudiobook)
+          if (isAudiobook && this.isStreamingThisItem) {
+            this.$eventBus.$emit('playback-seek', targetTime)
+          } else if (this.activeAudioSource === 'embedded') {
+            this.seekEmbeddedToGlobalTime(targetTime, this.embeddedPlaying)
+          }
+        }
+      }
+      return res
     },
+
+    // =====================================================
+    // User Passage Highlights (Persistent per-book in localStorage)
+    // =====================================================
+
+    loadUserHighlights() {
+      if (!this.libraryItemId) return
+      try {
+        const raw = localStorage.getItem(this.localStorageHighlightsKey)
+        const parsed = raw ? JSON.parse(raw) : []
+        this.userHighlights = Array.isArray(parsed) ? parsed : []
+      } catch {
+        this.userHighlights = []
+      }
+      this.$emit('highlights-updated', this.userHighlights)
+      this.renderAllUserHighlights()
+    },
+
+    saveUserHighlights() {
+      if (!this.libraryItemId) return
+      try {
+        localStorage.setItem(this.localStorageHighlightsKey, JSON.stringify(this.userHighlights))
+      } catch (error) {
+        console.warn('[EpubReader] Failed to persist user highlights', error)
+      }
+      this.$emit('highlights-updated', this.userHighlights)
+    },
+
+    renderUserHighlightAnnotation(hl) {
+      if (!this.rendition?.annotations || !hl?.cfiRange) return
+      const swatch = USER_HIGHLIGHT_SWATCHES.find((s) => s.id === hl.color) || USER_HIGHLIGHT_SWATCHES[0]
+      try {
+        this.rendition.annotations.remove(hl.cfiRange, 'highlight')
+      } catch {}
+      try {
+        this.rendition.annotations.highlight(
+          hl.cfiRange,
+          { id: hl.id },
+          () => {
+            this.$store.commit('globals/setConfirmPrompt', {
+              message: `Remove this highlight? ("${hl.text.slice(0, 80)}${hl.text.length > 80 ? '...' : ''}")`,
+              callback: (confirmed) => {
+                if (confirmed) this.removeUserHighlight(hl.id)
+              },
+              type: 'yesNo'
+            })
+          },
+          'abs-user-highlight',
+          {
+            fill: swatch.fill,
+            'fill-opacity': '0.45',
+            'mix-blend-mode': 'multiply'
+          }
+        )
+      } catch (error) {
+        console.warn('[EpubReader] Failed to render highlight annotation', error)
+      }
+    },
+
+    renderAllUserHighlights() {
+      for (const hl of this.userHighlights) {
+        this.renderUserHighlightAnnotation(hl)
+      }
+    },
+
+    onTextSelected(cfiRange, contents) {
+      if (!cfiRange || this.isDestroyed) return
+      try {
+        const selection = contents?.window?.getSelection?.()
+        const text = selection ? selection.toString().trim() : ''
+        if (!text) return
+        this.pendingSelection = {
+          cfiRange,
+          text: text.slice(0, 500),
+          contents
+        }
+      } catch {}
+    },
+
+    applyUserHighlight(colorId) {
+      if (!this.pendingSelection) return
+      const { cfiRange, text, contents } = this.pendingSelection
+      const existingIdx = this.userHighlights.findIndex((h) => h.cfiRange === cfiRange)
+      const hl = {
+        id: existingIdx >= 0 ? this.userHighlights[existingIdx].id : `hl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        cfiRange,
+        text,
+        color: colorId || 'yellow',
+        createdAt: Date.now()
+      }
+      if (existingIdx >= 0) {
+        this.$set(this.userHighlights, existingIdx, hl)
+      } else {
+        this.userHighlights.unshift(hl)
+      }
+      this.renderUserHighlightAnnotation(hl)
+      this.saveUserHighlights()
+      try {
+        contents?.window?.getSelection?.()?.removeAllRanges?.()
+      } catch {}
+      this.pendingSelection = null
+    },
+
+    removeUserHighlight(id) {
+      const idx = this.userHighlights.findIndex((h) => h.id === id)
+      if (idx < 0) return
+      const [removed] = this.userHighlights.splice(idx, 1)
+      if (removed?.cfiRange && this.rendition?.annotations) {
+        try {
+          this.rendition.annotations.remove(removed.cfiRange, 'highlight')
+        } catch {}
+      }
+      this.saveUserHighlights()
+    },
+
+    async copyPendingSelection() {
+      if (!this.pendingSelection?.text) return
+      try {
+        await navigator.clipboard.writeText(this.pendingSelection.text)
+        this.$toast.success('Copied to clipboard')
+      } catch {}
+      this.dismissPendingSelection()
+    },
+
+    dismissPendingSelection() {
+      if (this.pendingSelection?.contents) {
+        try {
+          this.pendingSelection.contents.window?.getSelection?.()?.removeAllRanges?.()
+        } catch {}
+      }
+      this.pendingSelection = null
+    },
+
+    // =====================================================
+    // Audio Chapter Skipping
+    // =====================================================
+
+    jumpToAudioChapter(chapter) {
+      if (!chapter || !this.overlaySync) return
+      this.showChapterPicker = false
+      const isAudiobook = this.activeAudioSource === 'audiobook'
+
+      if (isAudiobook) {
+        const targetTime = chapter.isAudiobookChapter
+          ? Math.max(0, Number(chapter.start) || 0)
+          : Math.max(0, (Number(chapter.start) || 0) - this.localAudioOffset)
+        this.lastAudiobookTime = targetTime
+        const cue = this.overlaySync.findCueAtTime(targetTime, true)
+        if (cue) this.highlightCue(cue, { scrollIfNeeded: true })
+
+        if (this.isStreamingThisItem) {
+          this.$eventBus.$emit('playback-seek', targetTime)
+        } else {
+          this.$eventBus.$emit('play-item', {
+            libraryItemId: this.libraryItemId,
+            episodeId: null,
+            startTime: targetTime,
+            queueItems: this.buildAudiobookQueueItems()
+          })
+        }
+      } else if (this.activeAudioSource === 'embedded') {
+        const targetTime = Math.max(0, Number(chapter.start) || 0)
+        this.seekEmbeddedToGlobalTime(targetTime, this.embeddedPlaying || true)
+      }
+    },
+
+    jumpNextChapter() {
+      if (!this.overlaySync || !this.audioChapters.length) return
+      const applyOffset = this.activeAudioSource === 'audiobook' && !this.audioChapters[0]?.isAudiobookChapter
+      const nextCh = this.overlaySync.getNextChapter(this.currentPlaybackTime, this.audioChapters, applyOffset)
+      if (nextCh) {
+        this.jumpToAudioChapter(nextCh)
+      }
+    },
+
+    jumpPrevChapter() {
+      if (!this.overlaySync || !this.audioChapters.length) return
+      const applyOffset = this.activeAudioSource === 'audiobook' && !this.audioChapters[0]?.isAudiobookChapter
+      const prevCh = this.overlaySync.getPrevChapter(this.currentPlaybackTime, this.audioChapters, applyOffset, 3)
+      if (prevCh) {
+        this.jumpToAudioChapter(prevCh)
+      }
+    },
+
+    // =====================================================
+    // Search & Keyboard Navigation
+    // =====================================================
+
     findChapterFromPosition(chapters, position) {
       let foundChapter
       for (let i = 0; i < chapters.length; i++) {
@@ -430,6 +862,14 @@ export default {
     keyUp(e) {
       const code = e.keyCode || e.which
       if (code === 27) {
+        if (this.showChapterPicker) {
+          this.showChapterPicker = false
+          return
+        }
+        if (this.pendingSelection) {
+          this.dismissPendingSelection()
+          return
+        }
         this.$emit('close')
         return
       }
@@ -591,7 +1031,6 @@ export default {
         this.localAudioOffset = !this.userCanUpdate && savedLocalOffset !== null ? Number(savedLocalOffset) || 0 : Number(manifest.audioOffset) || 0
         this.overlaySync.setAudioOffset(this.localAudioOffset)
 
-        // Decide default audio source
         if (manifest.syncMode === 'audiobook' && manifest.hasAudiobookAudio) {
           this.activeAudioSource = 'audiobook'
         } else if (manifest.syncMode === 'embedded' && manifest.hasEmbeddedAudio) {
@@ -609,7 +1048,6 @@ export default {
         const savedAudioTime = Number(this.userMediaProgress?.currentTime) || 0
         let resumeTime = savedAudioTime > 0 ? savedAudioTime : 0
 
-        // If no saved audio time exists, infer starting cue from current displayed EPUB section
         if (resumeTime === 0 && this.rendition?.location?.start?.href) {
           const sectionCue = this.overlaySync.findFirstCueForSection(this.rendition.location.start.href)
           if (sectionCue) {
@@ -701,6 +1139,7 @@ export default {
 
     async toggleAudioSource() {
       if (!this.canSwitchAudioSource || !this.overlaySync) return
+      this.showChapterPicker = false
 
       const currentCue = this.activeCue
       if (this.activeAudioSource === 'embedded') {
@@ -943,7 +1382,6 @@ export default {
       this.offsetDirty = true
       if (this.overlaySync) {
         this.overlaySync.setAudioOffset(this.localAudioOffset)
-        // Re-evaluate highlight immediately for instant visual feedback even while paused
         const cue = this.overlaySync.findCueAtTime(this.lastAudiobookTime, true)
         if (cue) {
           this.highlightCue(cue, { scrollIfNeeded: true })
@@ -1031,13 +1469,8 @@ export default {
       return null
     },
 
-    /**
-     * Check whether an element inside an epub.js continuous paginated iframe is currently visible
-     * within the outer viewer viewport (accounts for multi-column horizontal scrolling).
-     */
     isElementVisibleInViewport(el, contents) {
       try {
-        // Method 1: Transform element rect from iframe coordinates into outer viewer container coordinates
         const frameEl = contents?.window?.frameElement
         const containerEl = this.$refs.viewer?.querySelector('.epub-container') || this.$refs.frame
         if (frameEl && containerEl) {
@@ -1055,7 +1488,6 @@ export default {
           return horizVisible && vertVisible
         }
 
-        // Method 2: Fallback to CFI range check against currentLocation()
         const loc = this.rendition?.currentLocation?.()
         if (loc?.start?.cfi && loc?.end?.cfi && typeof contents?.cfiFromNode === 'function') {
           const elCfi = contents.cfiFromNode(el)
@@ -1089,12 +1521,14 @@ export default {
       const found = this.findRenderedElementForCue(cue)
       if (found) {
         const { el, contents } = found
-        el.classList.add('abs-epub3-active')
-        const customClass = this.overlaySync?.activeClass
-        if (customClass && customClass !== 'abs-epub3-active') {
-          el.classList.add(customClass)
+        if (this.highlightSpokenEnabled) {
+          el.classList.add('abs-epub3-active')
+          const customClass = this.overlaySync?.activeClass
+          if (customClass && customClass !== 'abs-epub3-active') {
+            el.classList.add(customClass)
+          }
+          this.highlightedEl = el
         }
-        this.highlightedEl = el
 
         if (scrollIfNeeded && this.autoFollow && !this.isElementVisibleInViewport(el, contents)) {
           this.navigateToCue(cue, contents, el)
@@ -1107,7 +1541,6 @@ export default {
     async navigateToCue(cue, contents = null, el = null) {
       if (!this.rendition || !cue || this.isDestroyed) return
       if (this.isNavigatingToCue) {
-        // Queue latest cue so rapid playback advances are never dropped
         this.pendingNavCue = cue
         return
       }
@@ -1144,11 +1577,15 @@ export default {
       if (!doc || this.iframeClickHandlers.has(view)) return
 
       const handler = (event) => {
+        if (this.showChapterPicker) {
+          this.showChapterPicker = false
+        }
         if (!this.overlaySync || !this.overlaySync.hasCues) return
-        // Do not hijack footnote/TOC hyperlinks inside the EPUB
         if (event.target?.closest?.('a[href]')) return
         const selection = view.window?.getSelection?.()
         if (selection && selection.toString().trim().length > 0) return
+
+        this.pendingSelection = null
 
         let node = event.target
         while (node && node !== doc.body) {
@@ -1172,9 +1609,7 @@ export default {
       if (!entry) return
       try {
         entry.doc.removeEventListener('click', entry.handler)
-      } catch {
-        // iframe already detached
-      }
+      } catch {}
       this.iframeClickHandlers.delete(view)
     },
 
@@ -1257,6 +1692,10 @@ export default {
         this.detachIframeClickHandler(view)
       })
 
+      reader.rendition.on('selected', (cfiRange, contents) => {
+        this.onTextSelected(cfiRange, contents)
+      })
+
       reader.book.ready
         .then(() => {
           if (this.isDestroyed) return
@@ -1281,6 +1720,7 @@ export default {
             })
           }
           this.getChapters()
+          this.loadUserHighlights()
           this.loadEpub3Manifest()
         })
         .catch((error) => {
@@ -1387,7 +1827,6 @@ export default {
       } catch {}
     }
     if (this.activeAudioSource === 'embedded' && this.hasPlayedEmbedded && this.embeddedCurrentTime > 0) {
-      // Allow final progress write using direct axios call before teardown completes
       const duration = this.overlaySync?.totalDuration || 0
       const progress = this.overlaySync?.getProgressForTime(this.embeddedCurrentTime) || 0
       if (this.keepProgress) {

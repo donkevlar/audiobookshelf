@@ -23,7 +23,7 @@
       </button>
     </div>
 
-    <component v-if="componentName" ref="readerComponent" :is="componentName" :library-item="selectedLibraryItem" :player-open="!!streamLibraryItem" :keep-progress="keepProgress" :file-id="ebookFileId" :read-along="readAlong" :use-epub3-endpoint="useEpub3Endpoint" @touchstart="touchstart" @touchend="touchend" @close="close" @hook:mounted="readerMounted" />
+    <component v-if="componentName" ref="readerComponent" :is="componentName" :library-item="selectedLibraryItem" :player-open="!!streamLibraryItem" :keep-progress="keepProgress" :file-id="ebookFileId" :read-along="readAlong" :use-epub3-endpoint="useEpub3Endpoint" @touchstart="touchstart" @touchend="touchend" @highlights-updated="onHighlightsUpdated" @close="close" @hook:mounted="readerMounted" />
 
     <!-- TOC side nav -->
     <div v-if="tocOpen" class="w-full h-full overflow-y-scroll absolute inset-0 bg-black/20 z-20" @click.stop.prevent="toggleToC"></div>
@@ -39,13 +39,31 @@
             <span class="material-symbols text-2xl">arrow_back</span>
           </button>
 
-          <p class="text-lg font-semibold ml-2">{{ $strings.HeaderTableOfContents }}</p>
+          <div class="flex items-center gap-3 ml-3">
+            <button
+              type="button"
+              class="text-base font-semibold pb-0.5 border-b-2 cursor-pointer"
+              :class="drawerTab === 'toc' ? 'border-purple-400 opacity-100' : 'border-transparent opacity-60 hover:opacity-90'"
+              @click="drawerTab = 'toc'"
+            >
+              {{ $strings.HeaderTableOfContents }}
+            </button>
+            <button
+              type="button"
+              class="text-base font-semibold pb-0.5 border-b-2 cursor-pointer flex items-center gap-1"
+              :class="drawerTab === 'highlights' ? 'border-purple-400 opacity-100' : 'border-transparent opacity-60 hover:opacity-90'"
+              @click="drawerTab = 'highlights'"
+            >
+              <span>{{ $strings.LabelEpub3Highlights }}</span>
+              <span v-if="highlights.length" class="text-xs px-1.5 py-0.2 rounded-full bg-purple-500/30">{{ highlights.length }}</span>
+            </button>
+          </div>
         </div>
-        <form @submit.prevent="searchBook" @click.stop.prevent>
+        <form v-if="drawerTab === 'toc'" @submit.prevent="searchBook" @click.stop.prevent>
           <ui-text-input clearable ref="input" @clear="searchBook" v-model="searchQuery" :placeholder="$strings.PlaceholderSearch" custom-input-class="text-inherit !bg-inherit" class="h-8 w-full text-sm flex mb-2" />
         </form>
 
-        <div class="overflow-y-auto">
+        <div v-if="drawerTab === 'toc'" class="overflow-y-auto">
           <div v-if="isSearching && !this.searchResults.length" class="w-full h-40 justify-center">
             <p class="text-center text-xl py-4">{{ $strings.MessageNoResults }}</p>
           </div>
@@ -65,6 +83,25 @@
                   </div>
                 </li>
               </ul>
+            </li>
+          </ul>
+        </div>
+
+        <div v-else class="overflow-y-auto flex-1">
+          <div v-if="!highlights.length" class="py-8 text-center opacity-70 text-sm px-2">
+            {{ $strings.LabelEpub3NoHighlights }}
+          </div>
+          <ul v-else class="space-y-2">
+            <li v-for="hl in highlights" :key="hl.id" class="p-2.5 rounded border border-current/15 bg-black/10">
+              <div class="flex items-start justify-between gap-2">
+                <button type="button" class="text-left text-sm flex-1 cursor-pointer hover:opacity-100 opacity-90" @click="goToHighlight(hl)">
+                  <span class="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-middle" :style="{ backgroundColor: highlightSwatchColor(hl.color) }"></span>
+                  <span>"{{ hl.text }}"</span>
+                </button>
+                <button type="button" aria-label="Remove highlight" class="opacity-60 hover:opacity-100 hover:text-error cursor-pointer" @click="removeHighlight(hl.id)">
+                  <span class="material-symbols text-base">delete</span>
+                </button>
+              </div>
             </li>
           </ul>
         </div>
@@ -109,11 +146,23 @@
           </div>
           <ui-range-input v-model="ereaderSettings.textStroke" :min="0" :max="300" :step="5" @input="settingsUpdated" />
         </div>
-        <div class="flex items-center">
+        <div class="flex items-center mb-4">
           <div class="w-40">
             <p class="text-lg">{{ $strings.LabelLayout }}:</p>
           </div>
           <ui-toggle-btns v-model="ereaderSettings.spread" :items="spreadItems" @input="settingsUpdated" />
+        </div>
+        <div class="flex items-center mb-4 pt-3 border-t border-white/10">
+          <div class="w-40">
+            <p class="text-base">{{ $strings.LabelEpub3HighlightSpoken }}:</p>
+          </div>
+          <ui-toggle-switch v-model="ereaderSettings.readAlongHighlight" @input="settingsUpdated" />
+        </div>
+        <div v-if="ereaderSettings.readAlongHighlight" class="flex items-center">
+          <div class="w-40">
+            <p class="text-base">{{ $strings.LabelEpub3HighlightColor }}:</p>
+          </div>
+          <ui-toggle-btns v-model="ereaderSettings.readAlongHighlightColor" :items="highlightColorItems" @input="settingsUpdated" />
         </div>
       </div>
     </modals-modal>
@@ -131,6 +180,8 @@ export default {
       touchstartTime: 0,
       touchIdentifier: null,
       chapters: [],
+      highlights: [],
+      drawerTab: 'toc',
       isSearching: false,
       searchResults: [],
       searchQuery: '',
@@ -143,7 +194,9 @@ export default {
         lineSpacing: 115,
         fontBoldness: 100,
         spread: 'auto',
-        textStroke: 0
+        textStroke: 0,
+        readAlongHighlight: true,
+        readAlongHighlightColor: 'purple'
       }
     }
   },
@@ -177,6 +230,15 @@ export default {
           text: this.$strings.LabelLayoutSplitPage,
           value: 'auto'
         }
+      ]
+    },
+    highlightColorItems() {
+      return [
+        { text: 'Purple', value: 'purple' },
+        { text: 'Yellow', value: 'yellow' },
+        { text: 'Blue', value: 'blue' },
+        { text: 'Green', value: 'green' },
+        { text: 'Underline', value: 'underline' }
       ]
     },
     themeItems() {
@@ -300,6 +362,25 @@ export default {
       this.toggleToC()
       this.$refs.readerComponent.goToChapter(uri)
     },
+    goToHighlight(hl) {
+      this.toggleToC()
+      this.$refs.readerComponent?.goToChapter?.(hl.cfiRange)
+    },
+    removeHighlight(id) {
+      this.$refs.readerComponent?.removeUserHighlight?.(id)
+    },
+    onHighlightsUpdated(list) {
+      this.highlights = Array.isArray(list) ? list : []
+    },
+    highlightSwatchColor(color) {
+      const map = {
+        yellow: '#facc15',
+        purple: '#a855f7',
+        blue: '#38bdf8',
+        green: '#4ade80'
+      }
+      return map[color] || '#facc15'
+    },
     readerMounted() {
       if (this.isEpub) {
         this.loadEreaderSettings()
@@ -311,7 +392,10 @@ export default {
     },
     toggleToC() {
       this.tocOpen = !this.tocOpen
-      this.chapters = this.$refs.readerComponent.chapters
+      this.chapters = this.$refs.readerComponent?.chapters || []
+      if (this.$refs.readerComponent?.userHighlights) {
+        this.highlights = this.$refs.readerComponent.userHighlights
+      }
     },
     openSettings() {
       this.showSettings = true

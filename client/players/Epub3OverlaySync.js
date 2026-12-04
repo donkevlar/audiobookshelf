@@ -295,6 +295,110 @@ export default class Epub3OverlaySync {
     return this.cues[prevIdx]
   }
 
+  /**
+   * Build an ordered list of audio-synced chapters enriched with EPUB ToC titles where available.
+   *
+   * @param {Array} [tocChapters=[]] Nested ToC tree from epub.js
+   * @returns {Array<{ index: number, spineIndex: number, textHref: string, title: string, start: number, end: number, cueCount: number }>}
+   */
+  getChaptersWithTitles(tocChapters = []) {
+    const titleByHref = new Map()
+    const titleByBase = new Map()
+
+    const walkToc = (items) => {
+      if (!Array.isArray(items)) return
+      for (const item of items) {
+        if (item?.href && item?.title) {
+          const norm = normalizeHref(item.href)
+          const base = hrefBasename(norm)
+          if (norm && !titleByHref.has(norm)) titleByHref.set(norm, item.title)
+          if (base && !titleByBase.has(base)) titleByBase.set(base, item.title)
+        }
+        if (Array.isArray(item?.subitems) && item.subitems.length) {
+          walkToc(item.subitems)
+        }
+      }
+    }
+    walkToc(tocChapters)
+
+    return this.chapters.map((ch, idx) => {
+      const norm = normalizeHref(ch.textHref)
+      const base = hrefBasename(norm)
+      const matchedTitle = titleByHref.get(norm) || titleByBase.get(base) || `Chapter ${idx + 1}`
+      return {
+        index: idx,
+        spineIndex: ch.spineIndex,
+        textHref: ch.textHref,
+        title: matchedTitle,
+        start: ch.start,
+        end: ch.end,
+        cueCount: ch.cueCount
+      }
+    })
+  }
+
+  /**
+   * Find the chapter containing a given audio timestamp.
+   *
+   * @param {number} audioTime
+   * @param {Array} [chaptersList] Optional enriched chapters list (defaults to this.chapters)
+   * @param {boolean} [applyOffset=false]
+   * @returns {{ chapter: Object, index: number } | null}
+   */
+  findChapterAtTime(audioTime, chaptersList = null, applyOffset = false) {
+    const list = Array.isArray(chaptersList) && chaptersList.length ? chaptersList : this.chapters
+    if (!list.length) return null
+    const t = this.toSmilTime(audioTime, applyOffset)
+
+    for (let i = 0; i < list.length; i++) {
+      const ch = list[i]
+      const next = list[i + 1]
+      if (t >= ch.start && (t < ch.end || (next && t < next.start))) {
+        return { chapter: ch, index: i }
+      }
+    }
+    if (t < list[0].start) return { chapter: list[0], index: 0 }
+    return { chapter: list[list.length - 1], index: list.length - 1 }
+  }
+
+  /**
+   * Get the next chapter after the current audio timestamp (or null if already in the last chapter).
+   *
+   * @param {number} audioTime
+   * @param {Array} [chaptersList]
+   * @param {boolean} [applyOffset=false]
+   * @returns {Object|null}
+   */
+  getNextChapter(audioTime, chaptersList = null, applyOffset = false) {
+    const list = Array.isArray(chaptersList) && chaptersList.length ? chaptersList : this.chapters
+    if (!list.length) return null
+    const current = this.findChapterAtTime(audioTime, list, applyOffset)
+    if (!current) return list[0]
+    return current.index + 1 < list.length ? list[current.index + 1] : null
+  }
+
+  /**
+   * Get the previous chapter target: if more than `restartThresholdSeconds` into the current chapter,
+   * returns the current chapter (to restart it); otherwise returns the previous chapter.
+   *
+   * @param {number} audioTime
+   * @param {Array} [chaptersList]
+   * @param {boolean} [applyOffset=false]
+   * @param {number} [restartThresholdSeconds=3]
+   * @returns {Object|null}
+   */
+  getPrevChapter(audioTime, chaptersList = null, applyOffset = false, restartThresholdSeconds = 3) {
+    const list = Array.isArray(chaptersList) && chaptersList.length ? chaptersList : this.chapters
+    if (!list.length) return null
+    const t = this.toSmilTime(audioTime, applyOffset)
+    const current = this.findChapterAtTime(audioTime, list, applyOffset)
+    if (!current) return list[0]
+    if (t - current.chapter.start > restartThresholdSeconds) {
+      return current.chapter
+    }
+    return current.index > 0 ? list[current.index - 1] : list[0]
+  }
+
   getProgressForTime(globalTime) {
     if (!this.totalDuration || this.totalDuration <= 0) return 0
     return Math.max(0, Math.min(1, (Number(globalTime) || 0) / this.totalDuration))
